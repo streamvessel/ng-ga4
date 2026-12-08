@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-08
+
 ### Changed
 
 - Angular 21 and 22 are now supported peer versions, alongside 16–20. Before,
@@ -406,7 +408,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `beacon` and `xhr` transports; debug mode against the GA4 validation endpoint.
 - NgModule (`NgGa4Module.forRoot`) and standalone (`provideNgGa4`) APIs.
 
-[Unreleased]: https://github.com/streamvessel/ng-ga4/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/streamvessel/ng-ga4/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.3.1
 [0.3.0]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.3.0
 [0.2.2]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.2.2
 [0.2.1]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.2.1
