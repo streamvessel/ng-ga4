@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The library no longer requires `HttpClient`. Apps that followed the README's
+  setup without `provideHttpClient()` (or `HttpClientModule`) failed at startup
+  with `NullInjectorError: No provider for HttpClient`. Only `transport: 'xhr'`
+  uses it now. Without it, that setting logs a warning and falls back to
+  `'beacon'`, and debug-mode validation goes through `fetch` instead.
+
 ## [0.3.0] - 2026-11-20
 
 ### Added

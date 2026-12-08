@@ -1,4 +1,4 @@
-import { Inject, Injectable, isDevMode, NgZone, OnDestroy, PLATFORM_ID } from '@angular/core';
+import { Inject, Injectable, isDevMode, NgZone, OnDestroy, Optional, PLATFORM_ID } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { isPlatformBrowser } from '@angular/common';
 import { NavigationEnd, Router } from '@angular/router';
@@ -167,7 +167,9 @@ export class NgGa4Service implements OnDestroy {
     private readonly transport: 'beacon' | 'xhr';
 
     constructor(
-        private http: HttpClient,
+        // Optional: only transport: 'xhr' needs it. The default beacon chain
+        // and debug validation work without provideHttpClient().
+        @Optional() private http: HttpClient | null,
         private router: Router,
         private zone: NgZone,
         @Inject(NG_GA4_CONFIG) private config: NgGa4Config,
@@ -178,7 +180,11 @@ export class NgGa4Service implements OnDestroy {
         // config.enabled is only the *initial* value now: a consent banner has to be
         // able to turn collection on after the injector is built.
         this.enabled = config.enabled;
-        this.transport = config.transport === 'xhr' ? 'xhr' : 'beacon';
+        if (config.transport === 'xhr' && !http) {
+            // A misconfiguration in every build, so not gated on dev mode.
+            console.warn("[ng-ga4] transport: 'xhr' needs HttpClient (provideHttpClient() or HttpClientModule). Falling back to 'beacon'.");
+        }
+        this.transport = config.transport === 'xhr' && http ? 'xhr' : 'beacon';
         this.warnOnInvalid = !!config.debug || isDevMode();
     }
 
@@ -974,23 +980,44 @@ export class NgGa4Service implements OnDestroy {
     private sendForValidation(body: object): void {
         // Validation copy only: on real hits it would make GA4 drop data RELAXED keeps.
         const validationBody = { ...body, validation_behavior: 'ENFORCE_RECOMMENDATIONS' };
-        this.http.post<{ validationMessages?: unknown[] }>(this.collectUrl(this.GA4_DEBUG_ENDPOINT), validationBody).subscribe({
-            next: (response) => {
-                // Only speak up when something is actually wrong. Logging the whole
-                // envelope either way made a clean payload and a rejected one look
-                // alike, which defeated the point of running validation at all.
-                const messages = response?.validationMessages ?? [];
-                if (messages.length) {
-                    console.warn('[ng-ga4] GA4 rejected this payload:', messages);
-                }
-            },
-            error: (err) => this.logHttpError(err)
-        });
+        const url = this.collectUrl(this.GA4_DEBUG_ENDPOINT);
+        // Only speak up when something is actually wrong. Logging the whole
+        // envelope either way made a clean payload and a rejected one look
+        // alike, which defeated the point of running validation at all.
+        const report = (response: { validationMessages?: unknown[] } | null) => {
+            const messages = response?.validationMessages ?? [];
+            if (messages.length) {
+                console.warn('[ng-ga4] GA4 rejected this payload:', messages);
+            }
+        };
+        if (this.http) {
+            this.http.post<{ validationMessages?: unknown[] }>(url, validationBody).subscribe({
+                next: report,
+                error: (err) => this.logHttpError(err)
+            });
+            return;
+        }
+        const fetchFn = this.getFetch();
+        if (!fetchFn) {
+            return;
+        }
+        fetchFn(url, { method: 'POST', body: JSON.stringify(validationBody) })
+            .then(res => res.ok ? res.json() : Promise.reject({ status: res.status, statusText: res.statusText, url }))
+            .then(report, (err) => this.logHttpError(err));
     }
 
     private sendViaXhr(url: string, body: object): Promise<SendOutcome> {
+        const http = this.http;
+        if (!http) {
+            // Only reached on the beacon chain when neither sendBeacon nor fetch
+            // works; 'xhr' without HttpClient was already turned into 'beacon'.
+            if (this.warnOnInvalid) {
+                console.warn('[ng-ga4] Neither sendBeacon nor fetch is available, and there is no HttpClient to fall back to.');
+            }
+            return Promise.resolve('failed');
+        }
         return new Promise(resolve => {
-            this.http.post(url, body, { responseType: 'text' }).subscribe({
+            http.post(url, body, { responseType: 'text' }).subscribe({
                 next: () => resolve('sent'),
                 error: (err) => {
                     this.logHttpError(err);
