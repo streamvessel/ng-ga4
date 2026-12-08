@@ -84,7 +84,11 @@ describe('NgGa4Service', () => {
                 { provide: NG_GA4_CONFIG, useValue: { ...defaultConfig, ...config } },
                 // Only override when a test asks for it; the testing module's own
                 // 'browser' value is what the rest of the suite should run under.
-                ...(platformId ? [{ provide: PLATFORM_ID, useValue: platformId }] : [])
+                ...(platformId ? [{ provide: PLATFORM_ID, useValue: platformId }] : []),
+                // Angular 21+ provides HttpClient in root even without
+                // provideHttpClient(); null stands in for an app on 16–20 that
+                // never registered it.
+                ...(withHttpClient ? [] : [{ provide: HttpClient, useValue: null }])
             ]
         });
 
