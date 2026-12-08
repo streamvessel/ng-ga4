@@ -169,7 +169,7 @@ export class NgGa4Service implements OnDestroy {
     constructor(
         // Optional: only transport: 'xhr' needs it. The default beacon chain
         // and debug validation work without provideHttpClient().
-        @Optional() private http: HttpClient | null,
+        @Optional() @Inject(HttpClient) private http: HttpClient | null,
         private router: Router,
         private zone: NgZone,
         @Inject(NG_GA4_CONFIG) private config: NgGa4Config,
