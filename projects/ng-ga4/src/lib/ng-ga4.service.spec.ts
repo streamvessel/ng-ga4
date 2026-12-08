@@ -53,7 +53,7 @@ describe('NgGa4Service', () => {
     let fakeLocks: FakeLockManager;
     let restoreLocks: () => void;
 
-    function configureTestBed(config?: Partial<NgGa4Config>, platformId?: string): void {
+    function configureTestBed(config?: Partial<NgGa4Config>, platformId?: string, withHttpClient = true): void {
         // Reset here, not just in the top-level beforeEach, so a reconfigureTestBed()
         // mid-spec also gets a clean slate — writtenCookies in particular would
         // otherwise carry stale entries across a reconfigure.
@@ -77,7 +77,7 @@ describe('NgGa4Service', () => {
 
         TestBed.resetTestingModule();
         TestBed.configureTestingModule({
-            imports: [HttpClientTestingModule],
+            imports: withHttpClient ? [HttpClientTestingModule] : [],
             providers: [
                 NgGa4Service,
                 { provide: Router, useValue: mockRouter },
@@ -89,7 +89,9 @@ describe('NgGa4Service', () => {
         });
 
         service = TestBed.inject(NgGa4Service);
-        httpMock = TestBed.inject(HttpTestingController);
+        // Without HttpClient there is nothing to intercept, so verify() has
+        // nothing to check either.
+        httpMock = withHttpClient ? TestBed.inject(HttpTestingController) : { verify: () => undefined } as unknown as HttpTestingController;
 
         // See the pageEngaged comment above: real hasFocus() is not controllable
         // (or even reliably true) under headless Karma, so the seam is stubbed here
@@ -147,7 +149,7 @@ describe('NgGa4Service', () => {
         });
     }
 
-    function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string): void {
+    function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string, withHttpClient = true): void {
         jasmine.clock().uninstall();
         httpMock.verify();
         jasmine.clock().install();
@@ -156,7 +158,7 @@ describe('NgGa4Service', () => {
         // otherwise dangle on document/window past this reconfigure — see the
         // afterEach below for why that matters.
         service?.ngOnDestroy();
-        configureTestBed(config, platformId);
+        configureTestBed(config, platformId, withHttpClient);
     }
 
     function setupChromeMock(localStore?: Record<string, any>, sessionStore?: Record<string, any>): void {
@@ -3918,6 +3920,72 @@ describe('NgGa4Service', () => {
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
             expect(req.request.body.events[0].name).toBe('file_delete');
             req.flush('', { status: 204, statusText: 'No Content' });
+        });
+
+        describe('without HttpClient', () => {
+            it('starts and sends over the beacon when the app never provided HttpClient', async () => {
+                reconfigureTestBed({ transport: 'beacon' }, undefined, false);
+                installBeacon();
+
+                await service.init();
+                const result = service.trackEvent('no_http');
+                jasmine.clock().tick(BATCH_DELAY_MS);
+
+                expect(beaconCalls.length).toBe(1);
+                expect((await beaconBody()).events[0].name).toBe('no_http');
+                expect(await result.delivered).toBe('sent');
+            });
+
+            it("warns once and falls back to the beacon for transport: 'xhr'", async () => {
+                const warn = spyOn(console, 'warn');
+                reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS }, undefined, false);
+                installBeacon();
+
+                await service.init();
+                service.trackEvent('xhr_without_http');
+                jasmine.clock().tick(BATCH_DELAY_MS);
+
+                expect(warn.calls.allArgs().filter(a => String(a[0]).includes("transport: 'xhr' needs HttpClient")).length).toBe(1);
+                expect(beaconCalls.length).toBe(1);
+                expect((await beaconBody()).events[0].name).toBe('xhr_without_http');
+            });
+
+            it('validates over fetch in debug mode', async () => {
+                const warn = spyOn(console, 'warn');
+                reconfigureTestBed({ transport: 'beacon', debug: true }, undefined, false);
+                installBeacon();
+                const validate = jasmine.createSpy('fetch').and.returnValue(Promise.resolve({
+                    ok: true,
+                    json: () => Promise.resolve({ validationMessages: [{ description: 'bad' }] })
+                }));
+                spyOn<any>(service, 'getFetch').and.returnValue(validate);
+
+                await service.init();
+                service.trackEvent('x');
+                jasmine.clock().tick(BATCH_DELAY_MS);
+                // Let the fetch and json() promises settle.
+                await Promise.resolve();
+                await Promise.resolve();
+                await Promise.resolve();
+
+                expect(beaconCalls.length).toBe(1);
+                const [url, init] = validate.calls.mostRecent().args;
+                expect(url).toContain('debug/mp/collect');
+                expect(JSON.parse(init.body).validation_behavior).toBe('ENFORCE_RECOMMENDATIONS');
+                expect(warn).toHaveBeenCalledWith('[ng-ga4] GA4 rejected this payload:', [{ description: 'bad' }]);
+            });
+
+            it("reports 'failed' when neither sendBeacon nor fetch is available", async () => {
+                reconfigureTestBed({ transport: 'beacon' }, undefined, false);
+                spyOn<any>(service, 'getNavigator').and.returnValue({});
+                spyOn<any>(service, 'getFetch').and.returnValue(undefined);
+
+                await service.init();
+                const result = service.trackEvent('nowhere_to_go');
+                jasmine.clock().tick(BATCH_DELAY_MS);
+
+                expect(await result.delivered).toBe('failed');
+            });
         });
 
         it('still sends the real hit over the beacon in debug mode, validating alongside it', async () => {
