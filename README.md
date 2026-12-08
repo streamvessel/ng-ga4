@@ -48,7 +48,9 @@ projects/ng-ga4/          # the library, the only published package
 │   └── limitations.md    #   what the Measurement Protocol can't do, with measurements
 ├── LIMITATIONS.md        #   stub pointing to docs/limitations.md; keep while 0.2.x is on npm
 └── ng-package.json       #   ng-packagr config (builds to dist/ng-ga4)
-.github/workflows/        # ci.yml (lint, test, build), publish.yml (manual release)
+.github/workflows/        # ci.yml (lint, test, build, Angular compatibility), publish.yml (manual release)
+tools/compat/             # installs the built library into fresh Angular 16 and 22 apps; run by CI
+tools/lock-probe/         # measures Web Locks across extension contexts (#51)
 ```
 
 ## Development

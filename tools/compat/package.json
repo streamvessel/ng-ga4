@@ -1,0 +1,9 @@
+{
+  "name": "ng-ga4-compat-check",
+  "private": true,
+  "description": "Runs the built library in fresh Angular apps; see README.md.",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Angular 21 and 22 are now supported peer versions, alongside 16–20. Before,
+  `npm install` refused the package in an Angular 21 or 22 app (`ERESOLVE`)
+  unless forced with `--legacy-peer-deps`. CI now installs each build into
+  fresh Angular 16 and 22 apps (22 with zone.js and zoneless), builds them for
+  production and checks the hits in a browser.
+
 ### Fixed
 
 - The library no longer requires `HttpClient`. Apps that followed the README's
