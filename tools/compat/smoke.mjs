@@ -43,6 +43,14 @@ await page.route(/google-analytics\.com/, async (route) => {
 
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
 await page.waitForFunction(() => /delivered=/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => {});
+// 'sent' means sendBeacon accepted the payload, not that it reached the stub, and
+// the router page view goes out in its own batch. Wait (bounded) until both
+// expected events have been intercepted before closing Chrome.
+const expected = ['compat_check', 'page_view'];
+const seen = () => hits.flatMap((h) => h.body?.events?.map((e) => e.name) ?? []);
+for (const deadline = Date.now() + 10000; Date.now() < deadline && !expected.every((n) => seen().includes(n));) {
+    await page.waitForTimeout(100);
+}
 const version = await page.evaluate(() => document.querySelector('[ng-version]')?.getAttribute('ng-version'));
 const status = (await page.textContent('#status').catch(() => null)) ?? '(app did not render)';
 await browser.close();
@@ -52,7 +60,7 @@ const collect = hits.filter((h) => h.url.includes('/mp/collect') && !h.url.inclu
 const events = collect.flatMap((h) => h.body?.events?.map((e) => e.name) ?? []);
 const problems = [];
 if (status !== 'status=accepted delivered=sent') problems.push(`status: ${status}`);
-for (const name of ['compat_check', 'page_view']) {
+for (const name of expected) {
     if (!events.includes(name)) problems.push(`no ${name} hit (got: ${events.join(', ') || 'none'})`);
 }
 if (!collect.every((h) => h.body?.user_id === 'compat-user')) problems.push('a hit is missing user_id');
