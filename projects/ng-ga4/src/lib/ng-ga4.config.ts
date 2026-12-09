@@ -36,7 +36,8 @@ export interface NgGa4Config {
      * - 'beacon' (default): navigator.sendBeacon, falling back to fetch(keepalive) then XHR.
      *   Survives page/tab unload, so events fired right before the user leaves are not lost.
      * - 'xhr': Angular HttpClient (XHR). Goes through the app's HTTP interceptors (retry),
-     *   but in-flight requests are aborted when the document unloads.
+     *   but in-flight requests are aborted when the document unloads. Needs
+     *   provideHttpClient() on Angular 16–20; 21+ provides HttpClient by default.
      * The hide-time engagement event always takes the 'beacon' chain. In debug mode the
      * validation request is a separate HttpClient call.
      *

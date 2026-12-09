@@ -1,7 +1,7 @@
 import { Injector, NgZone, PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
-import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
+import { HttpClientTestingModule, HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, NavigationEnd, NavigationStart } from '@angular/router';
 import { EMPTY, Subject } from 'rxjs';
 import { NgGa4Service } from './ng-ga4.service';
@@ -36,6 +36,10 @@ const defaultConfig: NgGa4Config = {
     transport: 'xhr'
 };
 
+// How the test app gets HttpClient: HttpClientTestingModule, not at all, or
+// only Angular 21+'s root default.
+type HttpClientSetup = 'testing' | 'none' | 'root';
+
 describe('NgGa4Service', () => {
     let service: NgGa4Service;
     let httpMock: HttpTestingController;
@@ -53,7 +57,7 @@ describe('NgGa4Service', () => {
     let fakeLocks: FakeLockManager;
     let restoreLocks: () => void;
 
-    function configureTestBed(config?: Partial<NgGa4Config>, platformId?: string, withHttpClient = true): void {
+    function configureTestBed(config?: Partial<NgGa4Config>, platformId?: string, httpClient: HttpClientSetup = 'testing'): void {
         // Reset here, not just in the top-level beforeEach, so a reconfigureTestBed()
         // mid-spec also gets a clean slate — writtenCookies in particular would
         // otherwise carry stale entries across a reconfigure.
@@ -75,11 +79,14 @@ describe('NgGa4Service', () => {
             events: routerEvents$.asObservable()
         };
 
-        // Angular 21+ provides HttpClient in root even without provideHttpClient();
-        // null stands in for an app on 16–20 that never registered it.
-        const http = withHttpClient
-            ? { imports: [HttpClientTestingModule], providers: [] }
-            : { imports: [], providers: [{ provide: HttpClient, useValue: null }] };
+        // Angular 21+ provides HttpClient in root even without provideHttpClient():
+        // 'none' stands in for an app on 16–20 that never registered it, and 'root'
+        // for one on 21+ (only the backend is swapped, so nothing leaves the test).
+        const http = {
+            testing: { imports: [HttpClientTestingModule], providers: [] },
+            none: { imports: [], providers: [{ provide: HttpClient, useValue: null }] },
+            root: { imports: [], providers: [provideHttpClientTesting()] }
+        }[httpClient];
 
         TestBed.resetTestingModule();
         TestBed.configureTestingModule({
@@ -98,7 +105,7 @@ describe('NgGa4Service', () => {
         service = TestBed.inject(NgGa4Service);
         // Without HttpClient there is nothing to intercept, so verify() has
         // nothing to check either.
-        httpMock = withHttpClient ? TestBed.inject(HttpTestingController) : { verify: () => undefined } as unknown as HttpTestingController;
+        httpMock = httpClient !== 'none' ? TestBed.inject(HttpTestingController) : { verify: () => undefined } as unknown as HttpTestingController;
 
         // See the pageEngaged comment above: real hasFocus() is not controllable
         // (or even reliably true) under headless Karma, so the seam is stubbed here
@@ -156,7 +163,7 @@ describe('NgGa4Service', () => {
         });
     }
 
-    function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string, withHttpClient = true): void {
+    function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string, httpClient: HttpClientSetup = 'testing'): void {
         jasmine.clock().uninstall();
         httpMock.verify();
         jasmine.clock().install();
@@ -165,7 +172,7 @@ describe('NgGa4Service', () => {
         // otherwise dangle on document/window past this reconfigure — see the
         // afterEach below for why that matters.
         service?.ngOnDestroy();
-        configureTestBed(config, platformId, withHttpClient);
+        configureTestBed(config, platformId, httpClient);
     }
 
     function setupChromeMock(localStore?: Record<string, any>, sessionStore?: Record<string, any>): void {
@@ -3929,9 +3936,26 @@ describe('NgGa4Service', () => {
             req.flush('', { status: 204, statusText: 'No Content' });
         });
 
+        // Angular 21+ provides HttpClient in root, so 'xhr' works without provideHttpClient().
+        it("keeps transport: 'xhr' on HttpClient's root default", async () => {
+            const warn = spyOn(console, 'warn');
+            reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS }, undefined, 'root');
+            const beacon = spyOn<any>(service, 'trySendBeacon').and.returnValue(true);
+            await service.init();
+
+            service.trackEvent('root_http');
+            jasmine.clock().tick(BATCH_DELAY_MS);
+
+            const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
+            expect(req.request.body.events.map((e: any) => e.name)).toEqual(['root_http']);
+            req.flush('', { status: 204, statusText: 'No Content' });
+            expect(beacon).not.toHaveBeenCalled();
+            expect(warn.calls.allArgs().some(a => String(a[0]).includes('needs HttpClient'))).toBeFalse();
+        });
+
         describe('without HttpClient', () => {
             it('starts and sends over the beacon when the app never provided HttpClient', async () => {
-                reconfigureTestBed({ transport: 'beacon' }, undefined, false);
+                reconfigureTestBed({ transport: 'beacon' }, undefined, 'none');
                 installBeacon();
 
                 await service.init();
@@ -3945,7 +3969,7 @@ describe('NgGa4Service', () => {
 
             it("warns once and falls back to the beacon for transport: 'xhr'", async () => {
                 const warn = spyOn(console, 'warn');
-                reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS }, undefined, false);
+                reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS }, undefined, 'none');
                 installBeacon();
 
                 await service.init();
@@ -3959,7 +3983,7 @@ describe('NgGa4Service', () => {
 
             it('validates over fetch in debug mode', async () => {
                 const warn = spyOn(console, 'warn');
-                reconfigureTestBed({ transport: 'beacon', debug: true }, undefined, false);
+                reconfigureTestBed({ transport: 'beacon', debug: true }, undefined, 'none');
                 installBeacon();
                 const validate = jasmine.createSpy('fetch').and.returnValue(Promise.resolve({
                     ok: true,
@@ -3983,7 +4007,7 @@ describe('NgGa4Service', () => {
             });
 
             it("reports 'failed' when neither sendBeacon nor fetch is available", async () => {
-                reconfigureTestBed({ transport: 'beacon' }, undefined, false);
+                reconfigureTestBed({ transport: 'beacon' }, undefined, 'none');
                 spyOn<any>(service, 'getNavigator').and.returnValue({});
                 spyOn<any>(service, 'getFetch').and.returnValue(undefined);
 

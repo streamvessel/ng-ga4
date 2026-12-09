@@ -8,18 +8,17 @@ import { join } from 'node:path';
 
 const major = Number(process.argv[2]);
 const fesm = join('node_modules', '@stream-vessel', 'ng-ga4', 'fesm2022');
-const files = readdirSync(fesm).filter((f) => f.endsWith('.mjs'));
-const sources = files.map((f) => readFileSync(join(fesm, f), 'utf8'));
-const calls = sources.reduce((n, src) => n + (src.match(/ɵɵngDeclare\w+\(/g) ?? []).length, 0);
-const found = sources.flatMap((src) =>
-    [...src.matchAll(/(ɵɵngDeclare\w+)\(\{\s*minVersion:\s*"(\d+)[^"]*"/g)]
-        .map(([, fn, min]) => ({ fn, min: Number(min) })));
+const found = readdirSync(fesm)
+    .filter((f) => f.endsWith('.mjs'))
+    .flatMap((f) => [...readFileSync(join(fesm, f), 'utf8').matchAll(/(ɵɵngDeclare\w+)\((?:\{\s*minVersion:\s*"(\d+))?/g)])
+    .map(([, fn, min]) => ({ fn, min: min === undefined ? undefined : Number(min) }));
 
-// Every call must be accounted for, or an unreadable one could hide a too-new version.
-if (calls === 0 || found.length !== calls) {
-    console.error(`Read minVersion from ${found.length} of ${calls} ɵɵngDeclare* calls in ${fesm}; has the output format changed?`);
-    process.exit(1);
-}
+// A call whose minVersion can't be read could hide a too-new one.
+const unreadable = found.filter((d) => d.min === undefined);
+for (const d of unreadable) console.error(`${d.fn}: no minVersion found; has the output format changed?`);
+if (found.length === 0) console.error(`No ɵɵngDeclare* calls found in ${fesm}; has the output format changed?`);
+if (found.length === 0 || unreadable.length) process.exit(1);
+
 const tooNew = found.filter((d) => d.min > major);
 for (const d of tooNew) console.error(`${d.fn} needs Angular ${d.min}, app is on ${major}`);
 if (tooNew.length) process.exit(1);
