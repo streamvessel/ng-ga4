@@ -92,7 +92,7 @@ describe('seedNgGa4ClientId', () => {
         (window as any).chrome = null;
         vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-        await expect(seedNgGa4ClientId()).resolves.toEqual(null);
+        await expect(seedNgGa4ClientId()).resolves.toBeNull();
         expect(console.warn).toHaveBeenCalledWith(
             expect.stringContaining('chrome.storage.local is unavailable')
         );

@@ -165,8 +165,8 @@ describe('NgGa4Service', () => {
     }
 
     function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string, httpClient: HttpClientSetup = 'testing'): void {
-        vi.useRealTimers();
         httpMock.verify();
+        // Replaces the current fake clock.
         vi.useFakeTimers();
         vi.setSystemTime(new Date(MOCK_TIMESTAMP));
         // The outgoing instance's listeners (visibilitychange/pagehide) would
@@ -3234,8 +3234,7 @@ describe('NgGa4Service', () => {
             await service.init();
             service.trackEvent('x');
 
-            expect(highSpy).toHaveBeenCalledTimes(1);
-            expect((highSpy.mock.lastCall! as unknown[])[0]).toEqual(expect.arrayContaining(['model', 'formFactors']));
+            expect(highSpy).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining(['model', 'formFactors']));
             const device = takeBody().device;
             expect(device.model).toBe('SM-S918B');
             expect(device.category).toBe('mobile');
@@ -3815,7 +3814,7 @@ describe('NgGa4Service', () => {
 
         function installBeacon(returnValue = true): void {
             beaconCalls = [];
-            beaconSpy = vi.fn().mockImplementation((url: string, body: Blob) => {
+            beaconSpy = vi.fn((url: string, body: Blob) => {
                 beaconCalls.push({ url, body });
                 return returnValue;
             });
@@ -3891,7 +3890,7 @@ describe('NgGa4Service', () => {
 
         it('falls back to fetch(keepalive) when sendBeacon throws synchronously', async () => {
             reconfigureTestBed({ transport: 'beacon' });
-            const throwingBeacon = vi.fn().mockImplementation(() => { throw new Error('SecurityError'); });
+            const throwingBeacon = vi.fn(() => { throw new Error('SecurityError'); });
             vi.spyOn(service as any, 'getNavigator').mockReturnValue({ sendBeacon: throwingBeacon });
             installFetch();
 

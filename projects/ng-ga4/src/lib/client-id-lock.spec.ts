@@ -86,7 +86,7 @@ describe('withClientIdLock', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const critical = vi.fn().mockRejectedValue(new Error('storage failed'));
 
-        await expect(withClientIdLock(critical)).rejects.toThrowError(new Error('storage failed'));
+        await expect(withClientIdLock(critical)).rejects.toThrow('storage failed');
         expect(critical).toHaveBeenCalledTimes(1);
         expect(console.warn).not.toHaveBeenCalled();
     });

@@ -33,8 +33,7 @@
               "ChromiumHeadless"
             ],
             "polyfills": [
-              "zone.js",
-              "zone.js/testing"
+              "zone.js"
             ]
           }
         },
