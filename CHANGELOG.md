@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
 ### Changed
 
 - The package is now built with Angular 22 and TypeScript 6.0 (was Angular 18
@@ -20,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as before.
 - Unit tests run on Vitest in headless Chromium instead of Karma and Jasmine.
 - Lint runs on ESLint 10 with angular-eslint 22, configured in `eslint.config.js`.
+
+### Documentation
+
+- [Limitations](projects/ng-ga4/docs/limitations.md): `device.language` is sent
+  as `en-US`, and GA4 accepts that form (measured, #38). Contrary to Google's
+  reference, `user_agent` is not ignored when `device` is present: GA4 uses it
+  to fill fields `device` leaves out, such as the device brand on desktop
+  (measured, #89).
 
 ## [0.3.1] - 2026-12-08
 
@@ -422,7 +432,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `beacon` and `xhr` transports; debug mode against the GA4 validation endpoint.
 - NgModule (`NgGa4Module.forRoot`) and standalone (`provideNgGa4`) APIs.
 
-[Unreleased]: https://github.com/streamvessel/ng-ga4/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/streamvessel/ng-ga4/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.4.0
 [0.3.1]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.3.1
 [0.3.0]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.3.0
 [0.2.2]: https://github.com/streamvessel/ng-ga4/releases/tag/v0.2.2

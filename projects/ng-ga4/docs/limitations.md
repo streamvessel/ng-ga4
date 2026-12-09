@@ -155,8 +155,9 @@ built-in user-agent parser elsewhere. It also sends the raw string as `user_agen
 
 | What | Status | Basis |
 |---|---|---|
-| `device` (category, OS, browser, model, language, screen resolution) | Sent on every hit and used by GA4 | Documented |
-| `user_agent` | Sent on every hit, but **ignored**: GA4 ignores it when `device` is present | Documented |
+| `device` (category, OS, browser, model, language, screen resolution) | Sent on every hit and used by GA4 | Documented; measured on desktop |
+| `device.language` | Sent as `navigator.language` (`en-US`), not cut to ISO 639-1 (`en`). GA4 accepts and stores the regional form as is | Measured ([#38](https://github.com/streamvessel/ng-ga4/issues/38)) |
+| `user_agent` | Sent on every hit. Google's reference says it is ignored when `device` is present, but GA4 does use it to fill fields `device` leaves out: desktop hits get a device brand (`Google`, `Apple`, `Microsoft`) the library never sends | Measured on desktop ([#89](https://github.com/streamvessel/ng-ga4/issues/89)) |
 | Device brand for Android, marketing name ("Galaxy S23 Ultra") | Not sent; Android models go out as the raw token (`SM-S918B`). Whether GA4 derives them is untested | Not yet measured ([#89](https://github.com/streamvessel/ng-ga4/issues/89)) |
 
 ## Not yet built
