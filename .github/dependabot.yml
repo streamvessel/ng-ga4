@@ -15,12 +15,12 @@ updates:
           # Angular pins the TypeScript and zone.js versions it supports.
           - "typescript"
           - "zone.js"
-      eslint:
-        patterns:
-          - "eslint"
+          # angular-eslint tracks Angular's major, and typescript-eslint
+          # supports a TypeScript range.
           - "angular-eslint"
           - "@angular-eslint/*"
           - "typescript-eslint"
+          - "eslint"
       vitest:
         # The browser provider pins the exact vitest version.
         patterns:
