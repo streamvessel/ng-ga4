@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   export conditions are gone. Bundlers load the same code from `fesm2022/`,
   as before.
 - Unit tests run on Vitest in headless Chromium instead of Karma and Jasmine.
+- Lint runs on ESLint 10 with angular-eslint 22, configured in `eslint.config.js`.
 
 ## [0.3.1] - 2026-12-08
 

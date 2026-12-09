@@ -5,27 +5,28 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Packages that must move together share a group, so an Angular major
+    # arrives as one pull request that the compat job checks against Angular 16.
     groups:
       angular:
         patterns:
-          - "@angular*"
+          - "@angular/*"
           - "ng-packagr"
-      eslint:
-        patterns:
-          - "eslint*"
-          - "@typescript-eslint/*"
+          # Angular pins the TypeScript and zone.js versions it supports.
+          - "typescript"
+          - "zone.js"
+          # angular-eslint tracks Angular's major, and typescript-eslint
+          # supports a TypeScript range.
+          - "angular-eslint"
           - "@angular-eslint/*"
-    # Major Angular and ESLint upgrades wait on the supported-range
-    # decision in #91. Remove these rules when that lands.
-    ignore:
-      - dependency-name: "@angular*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "ng-packagr"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "eslint*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@typescript-eslint/*"
-        update-types: ["version-update:semver-major"]
+          - "typescript-eslint"
+          - "eslint"
+      vitest:
+        # The browser provider pins the exact vitest version.
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+          - "playwright"
 
   - package-ecosystem: github-actions
     directory: "/"
