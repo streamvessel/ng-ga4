@@ -24,7 +24,7 @@ describe('EnhancedMeasurement', () => {
         for (const [k, v] of Object.entries(attrs)) {
             a.setAttribute(k, v);
         }
-        // Keep the Karma page where it is.
+        // Keep the test page where it is.
         a.addEventListener('click', e => e.preventDefault());
         a.addEventListener('auxclick', e => e.preventDefault());
         fixture.appendChild(a);

@@ -213,7 +213,7 @@ describe('deviceFromUserAgent', () => {
         ];
         for (const [label, ua, model, touchPoints] of apple) {
             it(`reports ${label} as ${model} by Apple`, () => {
-                expect(deviceFromUserAgent(ua, touchPoints)).toEqual(jasmine.objectContaining({ model, brand: 'Apple' }));
+                expect(deviceFromUserAgent(ua, touchPoints)).toEqual(expect.objectContaining({ model, brand: 'Apple' }));
             });
         }
 

@@ -26,14 +26,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@typescript-eslint/*"
         update-types: ["version-update:semver-major"]
-      # Jasmine 7 needs a karma-jasmine that supports it (5.1.0 pins
-      # jasmine-core ^4); the test-runner move is tracked in #91.
-      - dependency-name: "jasmine-core"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@types/jasmine"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "karma*"
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"

@@ -126,7 +126,7 @@ describe('initial navigation', () => {
     describe('with a slow init()', () => {
         function slowInitBy(ms: number): void {
             const original = (NgGa4Service.prototype as any).collectContext;
-            spyOn<any>(NgGa4Service.prototype, 'collectContext').and.callFake(async function (this: any) {
+            vi.spyOn(NgGa4Service.prototype as any, 'collectContext').mockImplementation(async function (this: any) {
                 await new Promise(resolve => setTimeout(resolve, ms));
                 return original.call(this);
             });
@@ -152,7 +152,7 @@ describe('initial navigation', () => {
         // every assertion above is vacuous. Severing the router subscription must
         // produce zero page views.
         it('records no page view when the router subscription never happens', async () => {
-            spyOn(NgGa4Service.prototype, 'trackPageView');
+            vi.spyOn(NgGa4Service.prototype, 'trackPageView').mockReturnValue(undefined as never);
 
             await bootstrap(true);
 
@@ -175,7 +175,7 @@ describe('initial navigation', () => {
         it('reports each route\'s own title on the automatic page_view', async () => {
             const titled: Routes = [
                 { path: 'about', component: HomeComponent, title: 'About Title' },
-                // Wildcard, like `routes` above: Karma's page URL is not '/'.
+                // Wildcard, like `routes` above: the test page URL is not '/'.
                 { path: '**', component: HomeComponent, title: 'Home Title' }
             ];
             await bootstrap(false, titled);
@@ -198,7 +198,7 @@ describe('initial navigation', () => {
         async function bootstrapWithProbe(blocking: boolean): Promise<void> {
             order = [];
             const originalInit = NgGa4Service.prototype.init;
-            spyOn(NgGa4Service.prototype, 'init').and.callFake(async function (this: any) {
+            vi.spyOn(NgGa4Service.prototype, 'init').mockImplementation(async function (this: any) {
                 await originalInit.call(this);
                 order.push('ga4-subscribed');
             });

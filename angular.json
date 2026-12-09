@@ -25,10 +25,13 @@
           "defaultConfiguration": "production"
         },
         "test": {
-          "builder": "@angular/build:karma",
+          "builder": "@angular/build:unit-test",
           "options": {
             "tsConfig": "projects/ng-ga4/tsconfig.spec.json",
-            "karmaConfig": "karma.conf.js",
+            "runnerConfig": "vitest.config.mts",
+            "browsers": [
+              "ChromiumHeadless"
+            ],
             "polyfills": [
               "zone.js",
               "zone.js/testing"

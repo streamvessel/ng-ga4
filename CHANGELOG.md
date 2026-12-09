@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declarations, and the unbundled `esm2022/` copy and its `esm2022`/`esm`
   export conditions are gone. Bundlers load the same code from `fesm2022/`,
   as before.
+- Unit tests run on Vitest in headless Chromium instead of Karma and Jasmine.
 
 ## [0.3.1] - 2026-12-08
 

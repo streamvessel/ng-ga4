@@ -167,7 +167,7 @@ The library is built with Angular 22. CI installs each build into fresh Angular 
 ```bash
 pnpm install
 pnpm run build    # builds into dist/ng-ga4
-pnpm test         # Karma/Jasmine, headless Chrome
+pnpm test         # Vitest, headless Chromium
 pnpm run lint
 ```
 

@@ -1,6 +1,6 @@
 # lock-probe
 
-Manual check that an MV3 extension's service worker and pages share the client-ID Web Lock ([#51](https://github.com/streamvessel/ng-ga4/issues/51)). Karma can't test this: it runs a single page. Not part of CI or the npm package.
+Manual check that an MV3 extension's service worker and pages share the client-ID Web Lock ([#51](https://github.com/streamvessel/ng-ga4/issues/51)). The unit tests can't test this: they run in a single page. Not part of CI or the npm package.
 
 It builds this checkout's `seedNgGa4ClientId()` (worker) and `NgGa4Service` (pages) into a scratch extension, loads it into Chromium, checks that a lock held in one context blocks the others, and then races client-ID creation with the lock on and off.
 

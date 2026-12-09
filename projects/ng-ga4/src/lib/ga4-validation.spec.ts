@@ -4,14 +4,14 @@ describe('ga4-validation', () => {
     describe('eventNameProblem', () => {
         it('accepts ordinary names, up to 40 characters', () => {
             for (const name of ['login', 'file_download', 'Purchase2', 'a'.repeat(40)]) {
-                expect(eventNameProblem(name)).withContext(name).toBeNull();
+                expect(eventNameProblem(name), name).toBeNull();
             }
         });
 
         it('accepts names in non-English letters', () => {
             for (const name of ['café', '購入', 'покупка', 'खरीदारी', 'café_2']) {
-                expect(eventNameProblem(name)).withContext(name).toBeNull();
-                expect(paramNameProblem(name)).withContext(name).toBeNull();
+                expect(eventNameProblem(name), name).toBeNull();
+                expect(paramNameProblem(name), name).toBeNull();
             }
         });
 
@@ -27,7 +27,7 @@ describe('ga4-validation', () => {
 
         it('rejects characters other than letters, digits and underscores, and a leading digit', () => {
             for (const name of ['my event', 'my-event', '9lives', 'café!']) {
-                expect(eventNameProblem(name)).withContext(name).toMatch(/must start with a letter/);
+                expect(eventNameProblem(name), name).toMatch(/must start with a letter/);
             }
         });
 
@@ -40,7 +40,7 @@ describe('ga4-validation', () => {
                 'notification_dismiss', 'notification_foreground', 'notification_open', 'notification_receive',
                 'os_update', 'session_start', 'user_engagement'
             ]) {
-                expect(eventNameProblem(name)).withContext(name).toMatch(/reserved/);
+                expect(eventNameProblem(name), name).toMatch(/reserved/);
             }
         });
 
@@ -48,7 +48,7 @@ describe('ga4-validation', () => {
             for (const name of [
                 'firebase_in_app_message_open', 'ga_custom', 'google_custom', '_custom', 'gtag.custom'
             ]) {
-                expect(eventNameProblem(name)).withContext(name).toMatch(/reserved prefix/);
+                expect(eventNameProblem(name), name).toMatch(/reserved prefix/);
             }
         });
 
@@ -58,8 +58,8 @@ describe('ga4-validation', () => {
 
         it('does not reject App-stream-only names, but flags them separately', () => {
             for (const name of ['ad_impression', 'in_app_purchase', 'screen_view']) {
-                expect(eventNameProblem(name)).withContext(name).toBeNull();
-                expect(appOnlyEventNameProblem(name)).withContext(name).toMatch(/App streams/);
+                expect(eventNameProblem(name), name).toBeNull();
+                expect(appOnlyEventNameProblem(name), name).toMatch(/App streams/);
             }
             expect(appOnlyEventNameProblem('login')).toBeNull();
         });
@@ -76,7 +76,7 @@ describe('ga4-validation', () => {
         it('rejects firebase_conversion and the reserved prefixes', () => {
             expect(paramNameProblem('firebase_conversion')).toMatch(/reserved by GA4/);
             for (const name of ['_x', 'firebase_x', 'ga_x', 'google_x', 'gtag.x']) {
-                expect(paramNameProblem(name)).withContext(name).toMatch(/reserved prefix/);
+                expect(paramNameProblem(name), name).toMatch(/reserved prefix/);
             }
         });
 
@@ -119,8 +119,8 @@ describe('ga4-validation', () => {
             const result = validateEventParams({ method: 'email', ga_x: 1, 'bad-name': 2 });
             expect(result.params).toEqual({ method: 'email' });
             expect(result.problems).toEqual([
-                jasmine.stringMatching(/^parameter name "ga_x" uses the reserved prefix "ga_"; it was removed$/),
-                jasmine.stringMatching(/^parameter name "bad-name" must start with a letter.*; it was removed$/)
+                expect.stringMatching(/^parameter name "ga_x" uses the reserved prefix "ga_"; it was removed$/),
+                expect.stringMatching(/^parameter name "bad-name" must start with a letter.*; it was removed$/)
             ]);
         });
 
@@ -128,7 +128,7 @@ describe('ga4-validation', () => {
             const long = 'a'.repeat(150);
             const result = validateEventParams({ term: long });
             expect(result.params).toEqual({ term: long });
-            expect(result.problems).toEqual([jasmine.stringMatching(/150 characters/)]);
+            expect(result.problems).toEqual([expect.stringMatching(/150 characters/)]);
         });
 
         it('reports more than 25 params without removing any', () => {
@@ -138,7 +138,7 @@ describe('ga4-validation', () => {
             }
             const result = validateEventParams(params);
             expect(Object.keys(result.params).length).toBe(26);
-            expect(result.problems).toEqual([jasmine.stringMatching(/26 parameters; the limit is 25/)]);
+            expect(result.problems).toEqual([expect.stringMatching(/26 parameters; the limit is 25/)]);
         });
 
         it('does not count or keep undefined values, which never reach the wire', () => {
@@ -157,7 +157,7 @@ describe('ga4-validation', () => {
                 params[`p${i}`] = i;
             }
             const result = validateEventParams(params, false);
-            expect('ga_x' in result.params).toBeFalse();
+            expect('ga_x' in result.params).toBe(false);
             expect(Object.keys(result.params).length).toBe(31);
             expect(result.problems).toEqual([]);
         });
@@ -168,7 +168,7 @@ describe('ga4-validation', () => {
                 params[`p${i}`] = i;
             }
             const result = validateEventParams(params);
-            expect(result.problems.some(p => /parameters; the limit/.test(p))).toBeFalse();
+            expect(result.problems.some(p => /parameters; the limit/.test(p))).toBe(false);
         });
     });
 });

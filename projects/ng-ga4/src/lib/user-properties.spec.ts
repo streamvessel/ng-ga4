@@ -34,19 +34,19 @@ describe('user properties', () => {
 
         it('rejects bad shapes', () => {
             for (const name of ['a'.repeat(25), '1plan', 'plan-tier', 'plan tier', '']) {
-                expect(userPropertyNameProblem(name)).withContext(name).not.toBeNull();
+                expect(userPropertyNameProblem(name), name).not.toBeNull();
             }
         });
 
         it('rejects the reserved names', () => {
             for (const name of ['first_open_time', 'first_visit_time', 'last_deep_link_referrer', 'user_id', 'first_open_after_install']) {
-                expect(userPropertyNameProblem(name)).withContext(name).toContain('reserved');
+                expect(userPropertyNameProblem(name), name).toContain('reserved');
             }
         });
 
         it('rejects the reserved prefixes in any letter case', () => {
             for (const name of ['_plan', 'firebase_plan', 'ga_plan', 'google_plan', 'GA_plan', 'Google_plan', 'Firebase_Plan']) {
-                expect(userPropertyNameProblem(name)).withContext(name).toContain('reserved prefix');
+                expect(userPropertyNameProblem(name), name).toContain('reserved prefix');
             }
         });
     });
@@ -54,13 +54,13 @@ describe('user properties', () => {
     describe('userPropertyValueProblem()', () => {
         it('accepts strings and finite numbers up to 36 code points', () => {
             for (const value of ['', 'x'.repeat(36), '😀'.repeat(36), 0, 42]) {
-                expect(userPropertyValueProblem('p', value)).withContext(String(value)).toBeNull();
+                expect(userPropertyValueProblem('p', value), String(value)).toBeNull();
             }
         });
 
         it('rejects long values, non-finite numbers and other types', () => {
             for (const value of ['x'.repeat(37), '😀'.repeat(37), NaN, Infinity, true, { a: 1 }]) {
-                expect(userPropertyValueProblem('p', value)).withContext(String(value)).not.toBeNull();
+                expect(userPropertyValueProblem('p', value), String(value)).not.toBeNull();
             }
         });
     });
@@ -80,7 +80,7 @@ describe('user properties', () => {
         it('null clears everything folded so far', () => {
             const { update: u } = update({ plan: 'pro' }, null, { region: 'eu' });
 
-            expect(u.clear).toBeTrue();
+            expect(u.clear).toBe(true);
             expect([...u.values]).toEqual([['region', 'eu']]);
         });
     });
@@ -107,7 +107,7 @@ describe('user properties', () => {
 
             expect(Object.keys(properties).length).toBe(MAX_USER_PROPERTIES);
             expect(properties['p0']).toBe('updated');
-            expect(Object.hasOwn(properties, 'extra')).toBeFalse();
+            expect(Object.hasOwn(properties, 'extra')).toBe(false);
             expect(problems.length).toBe(2);
         });
 
@@ -125,7 +125,7 @@ describe('user properties', () => {
 
         it('returns an empty map for junk', () => {
             for (const raw of [null, undefined, 'not json', '[1,2]', '42', 42]) {
-                expect(parseStoredUserProperties(raw)).withContext(String(raw)).toEqual({});
+                expect(parseStoredUserProperties(raw), String(raw)).toEqual({});
             }
         });
     });

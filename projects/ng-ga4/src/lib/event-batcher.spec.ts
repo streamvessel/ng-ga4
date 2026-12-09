@@ -68,7 +68,7 @@ describe('EventBatcher', () => {
         }
 
         expect(fullness.indexOf(true)).toBe(MP_MAX_EVENTS_PER_REQUEST - 1);
-        expect(fullness[MP_MAX_EVENTS_PER_REQUEST]).toBeFalse();
+        expect(fullness[MP_MAX_EVENTS_PER_REQUEST]).toBe(false);
         expect(bodies(batcher).map(b => b.events.length)).toEqual([25, 1]);
     });
 
@@ -104,10 +104,10 @@ describe('EventBatcher', () => {
         const batcher = batcherOf();
         batcher.add(body('a'), null);
         batcher.add(body('b', { client_id: 'c2' }), null);
-        expect(batcher.isEmpty).toBeFalse();
+        expect(batcher.isEmpty).toBe(false);
 
         expect(batcher.drain().length).toBe(2);
-        expect(batcher.isEmpty).toBeTrue();
+        expect(batcher.isEmpty).toBe(true);
         expect(batcher.drain()).toEqual([]);
     });
 

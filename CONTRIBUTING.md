@@ -15,9 +15,13 @@ pnpm install
 
 ```bash
 pnpm run build    # ng-packagr build into dist/ng-ga4
-pnpm test         # Karma/Jasmine in headless Chrome
+pnpm test         # Vitest in headless Chromium
 pnpm run lint
 ```
+
+`pnpm test` drives Chromium through Playwright. Point `CHROME_BIN` at an installed
+Chrome or Chromium, or run `pnpm exec playwright install chromium` once. Add
+`--coverage` for a coverage report in `coverage/`.
 
 All three must pass before a pull request can be merged; CI runs exactly these.
 

@@ -22,7 +22,7 @@
         "ES2022",
         "dom"
       ],
-      "types": [ "chrome", "node", "jasmine" ],
+      "types": [ "chrome", "node", "vitest/globals" ],
       "esModuleInterop": true,
       "allowSyntheticDefaultImports": true
     },

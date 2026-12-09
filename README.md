@@ -62,7 +62,7 @@ corepack enable
 pnpm install
 
 pnpm run build    # builds into dist/ng-ga4
-pnpm test         # Karma/Jasmine, headless Chrome
+pnpm test         # Vitest, headless Chromium
 pnpm run lint
 ```
 

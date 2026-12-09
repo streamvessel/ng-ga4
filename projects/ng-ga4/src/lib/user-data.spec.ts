@@ -75,14 +75,14 @@ describe('user-data', () => {
         });
 
         it('caps each list at 3 values with a warning', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             const payload = await hashUserData({ phone: ['+11', '+12', '+13', '+14'] }, subtle);
             expect(payload!.sha256_phone_number!.length).toBe(3);
             expect(console.warn).toHaveBeenCalled();
         });
 
         it('warns and returns null without crypto.subtle', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             expect(await hashUserData({ email: 'a@x.com' }, undefined)).toBeNull();
             expect(console.warn).toHaveBeenCalled();
         });
@@ -172,7 +172,7 @@ describe('user-data', () => {
         });
 
         it('skips empty addresses and caps the rest at 2', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             const payload = await hashUserData({
                 address: [{ city: '42' }, { country: 'US' }, { country: 'DE' }, { country: 'FR' }]
             }, subtle);

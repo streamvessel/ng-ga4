@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import { seedNgGa4ClientId } from './seed-client-id';
 import { CLIENT_ID_LOCK_NAME } from './client-id-lock';
 import { FakeLockManager, installLockManager } from './testing/fake-lock-manager';
@@ -49,7 +50,7 @@ describe('seedNgGa4ClientId', () => {
 
     it('returns the stored client ID without overwriting it', async () => {
         const store: Record<string, any> = { ga_client_id: 'already-here' };
-        const setSpy = jasmine.createSpy('set').and.returnValue(Promise.resolve());
+        const setSpy = vi.fn().mockReturnValue(Promise.resolve());
         mockChrome(store, { set: setSpy });
 
         const result = await seedNgGa4ClientId();
@@ -70,14 +71,14 @@ describe('seedNgGa4ClientId', () => {
 
     it('returns null and warns when chrome.storage is unavailable', async () => {
         delete (window as any).chrome.storage;
-        spyOn(console, 'warn');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         expect(await seedNgGa4ClientId()).toBeNull();
         // The specific message, not just "warned": the catch-all below also
         // returns null and warns, so a looser assertion would pass even with the
         // availability guard deleted entirely.
         expect(console.warn).toHaveBeenCalledWith(
-            jasmine.stringContaining('chrome.storage.local is unavailable')
+            expect.stringContaining('chrome.storage.local is unavailable')
         );
     });
 
@@ -89,11 +90,11 @@ describe('seedNgGa4ClientId', () => {
     // null rather than escaping. This spec covers the nearest reachable shape.
     it('returns null rather than throwing when chrome is not an object', async () => {
         (window as any).chrome = null;
-        spyOn(console, 'warn');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-        await expectAsync(seedNgGa4ClientId()).toBeResolvedTo(null);
+        await expect(seedNgGa4ClientId()).resolves.toEqual(null);
         expect(console.warn).toHaveBeenCalledWith(
-            jasmine.stringContaining('chrome.storage.local is unavailable')
+            expect.stringContaining('chrome.storage.local is unavailable')
         );
     });
 
@@ -109,7 +110,7 @@ describe('seedNgGa4ClientId', () => {
 
     it('returns null and warns when the read rejects', async () => {
         mockChrome({}, { get: () => Promise.reject(new Error('no access')) });
-        spyOn(console, 'warn');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         expect(await seedNgGa4ClientId()).toBeNull();
         expect(console.warn).toHaveBeenCalled();
@@ -117,7 +118,7 @@ describe('seedNgGa4ClientId', () => {
 
     it('returns null and warns when the write rejects', async () => {
         mockChrome({}, { set: () => Promise.reject(new Error('quota exceeded')) });
-        spyOn(console, 'warn');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         expect(await seedNgGa4ClientId()).toBeNull();
         expect(console.warn).toHaveBeenCalled();
@@ -133,7 +134,7 @@ describe('seedNgGa4ClientId', () => {
             restoreLocks = undefined;
         });
 
-        function mockSlowChrome(store: Record<string, any>, setSpy: jasmine.Spy): void {
+        function mockSlowChrome(store: Record<string, any>, setSpy: Mock): void {
             mockChrome(store);
             const local = (window as any).chrome.storage.local;
             const { get, set } = local;
@@ -153,7 +154,7 @@ describe('seedNgGa4ClientId', () => {
 
         it('both callers end up with one ID, written once, under the real navigator.locks', async () => {
             const store: Record<string, any> = {};
-            const setSpy = jasmine.createSpy('set');
+            const setSpy = vi.fn();
             mockSlowChrome(store, setSpy);
 
             const [a, b] = await Promise.all([seedNgGa4ClientId(), seedNgGa4ClientId()]);
@@ -167,7 +168,7 @@ describe('seedNgGa4ClientId', () => {
         it('requests the shared client-ID lock', async () => {
             const locks = new FakeLockManager();
             restoreLocks = installLockManager(locks);
-            mockSlowChrome({}, jasmine.createSpy('set'));
+            mockSlowChrome({}, vi.fn());
 
             await Promise.all([seedNgGa4ClientId(), seedNgGa4ClientId()]);
 
@@ -179,7 +180,7 @@ describe('seedNgGa4ClientId', () => {
         it('still works, but can mint twice, where navigator.locks is unavailable', async () => {
             restoreLocks = installLockManager(undefined);
             const store: Record<string, any> = {};
-            const setSpy = jasmine.createSpy('set');
+            const setSpy = vi.fn();
             mockSlowChrome(store, setSpy);
 
             const [a, b] = await Promise.all([seedNgGa4ClientId(), seedNgGa4ClientId()]);

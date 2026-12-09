@@ -44,7 +44,7 @@ describe('withClientIdLock', () => {
 
     it('runs unlocked where navigator.locks is unavailable', async () => {
         restoreLocks = installLockManager(undefined);
-        const critical = jasmine.createSpy('critical').and.resolveTo('id');
+        const critical = vi.fn().mockResolvedValue('id');
 
         expect(await withClientIdLock(critical)).toBe('id');
         expect(critical).toHaveBeenCalledTimes(1);
@@ -55,22 +55,22 @@ describe('withClientIdLock', () => {
         restoreLocks = installLockManager({
             request: () => Promise.reject(new DOMException('opaque origin', 'SecurityError'))
         });
-        spyOn(console, 'warn');
-        const critical = jasmine.createSpy('critical').and.resolveTo('id');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const critical = vi.fn().mockResolvedValue('id');
 
         expect(await withClientIdLock(critical)).toBe('id');
         expect(critical).toHaveBeenCalledTimes(1);
-        expect(console.warn).toHaveBeenCalledWith(jasmine.stringContaining('client-ID lock'), jasmine.anything());
+        expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('client-ID lock'), expect.anything());
     });
 
     it('fails open after the timeout rather than waiting forever on a stuck holder', async () => {
         const locks = new FakeLockManager();
         restoreLocks = installLockManager(locks);
-        spyOn(console, 'warn');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
         const stuck = deferred();
         const holder = locks.request(CLIENT_ID_LOCK_NAME, {}, () => stuck.promise);
 
-        const critical = jasmine.createSpy('critical').and.resolveTo('id');
+        const critical = vi.fn().mockResolvedValue('id');
         expect(await withClientIdLock(critical, 20)).toBe('id');
         expect(critical).toHaveBeenCalledTimes(1);
         expect(console.warn).toHaveBeenCalled();
@@ -83,10 +83,10 @@ describe('withClientIdLock', () => {
 
     it('rethrows an error from the critical section without a second, unlocked run', async () => {
         restoreLocks = installLockManager(new FakeLockManager());
-        spyOn(console, 'warn');
-        const critical = jasmine.createSpy('critical').and.rejectWith(new Error('storage failed'));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const critical = vi.fn().mockRejectedValue(new Error('storage failed'));
 
-        await expectAsync(withClientIdLock(critical)).toBeRejectedWithError('storage failed');
+        await expect(withClientIdLock(critical)).rejects.toThrowError(new Error('storage failed'));
         expect(critical).toHaveBeenCalledTimes(1);
         expect(console.warn).not.toHaveBeenCalled();
     });

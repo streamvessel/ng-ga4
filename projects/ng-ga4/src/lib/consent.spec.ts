@@ -33,7 +33,7 @@ describe('ConsentState', () => {
     });
 
     it('fails closed on an invalid analyticsStorage value', () => {
-        const warn = spyOn(console, 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const consent = new ConsentState();
         consent.merge({ analyticsStorage: 'Denied' as any });
         expect(consent.storageAllowed).toBe(false);
@@ -41,7 +41,7 @@ describe('ConsentState', () => {
     });
 
     it('fails closed on an invalid ad signal rather than omitting it', () => {
-        const warn = spyOn(console, 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const consent = new ConsentState();
         consent.merge({ adUserData: 'yes' as any });
         // Omitting would let GA4 apply the property default, which may be granted.
@@ -53,7 +53,7 @@ describe('ConsentState', () => {
     });
 
     it('fails closed on an invalid value supplied via the constructor', () => {
-        spyOn(console, 'warn');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
         expect(new ConsentState({ analyticsStorage: 'GRANTED' as any }).storageAllowed).toBe(false);
     });
 });
