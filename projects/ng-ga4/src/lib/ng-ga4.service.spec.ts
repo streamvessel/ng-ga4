@@ -480,7 +480,7 @@ describe('NgGa4Service', () => {
 
             expect((service as any).clientId).toBe(MOCK_MINTED_CLIENT_ID);
             // The outbox's own lock, taken after init(), is not part of this.
-            expect(fakeLocks.requested.filter(name => name === CLIENT_ID_LOCK_NAME)).toEqual([CLIENT_ID_LOCK_NAME]);
+            expect(fakeLocks.requested.filter(name => name === CLIENT_ID_LOCK_NAME)).toStrictEqual([CLIENT_ID_LOCK_NAME]);
         });
     });
 
@@ -545,7 +545,7 @@ describe('NgGa4Service', () => {
         it('writes no cookie by default', async () => {
             await service.init();
 
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
         });
 
         it('ignores a present cookie under clientIdSource: storage', async () => {
@@ -617,7 +617,7 @@ describe('NgGa4Service', () => {
 
             await service.init();
 
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
 
         it('mints a gtag-format ID and writes it under clientIdSource: cookie', async () => {
@@ -641,7 +641,7 @@ describe('NgGa4Service', () => {
 
             // No cookie write of any kind — not even domain-discovery probes, which
             // this path must never run.
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
         });
 
         it('writes no cookie for extensions even with writeGaCookie', async () => {
@@ -652,7 +652,7 @@ describe('NgGa4Service', () => {
 
             // No cookie write of any kind — not even domain-discovery probes, which
             // this path must never run.
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
         });
 
         // Spec 5 stubs this for determinism, so nothing otherwise exercises the
@@ -731,7 +731,7 @@ describe('NgGa4Service', () => {
             await service.init();
 
             expect(sentClientId()).toBe('1234567890.1700000000');
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
 
         it('warns and falls back to auto for an unrecognised clientIdSource', async () => {
@@ -929,7 +929,7 @@ describe('NgGa4Service', () => {
 
                 await service.init();
 
-                expect(gaWrites()).toEqual([]);
+                expect(gaWrites()).toStrictEqual([]);
                 expect(sentClientId()).toBe('1234567890.1700000000');
             });
 
@@ -939,7 +939,7 @@ describe('NgGa4Service', () => {
 
                 await service.init();
 
-                expect(gaWrites()).toEqual([]);
+                expect(gaWrites()).toStrictEqual([]);
             });
 
             it('does not rewrite its own _ga while analytics storage is denied', async () => {
@@ -950,7 +950,7 @@ describe('NgGa4Service', () => {
 
                 await service.init();
 
-                expect(gaWrites()).toEqual([]);
+                expect(gaWrites()).toStrictEqual([]);
             });
         });
 
@@ -964,7 +964,7 @@ describe('NgGa4Service', () => {
 
             await expect(service.init()).resolves.toBeUndefined();
 
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
     });
 
@@ -1584,7 +1584,7 @@ describe('NgGa4Service', () => {
     // pageEngaged comment in configureTestBed) because headless Chrome always
     // reports document.hasFocus() === false, which would otherwise start every
     // timer disengaged. That leaves the real predicate with zero coverage
-    // anywhere else, so it is exercised here directly — via callThrough(), which
+    // anywhere else, so it is exercised here directly — via mockReset(), which
     // restores the spy's original implementation — against a fake document.
     describe('isPageEngaged() (real implementation)', () => {
         function fakeDocument(overrides: { visibilityState?: string; hasFocus?: () => boolean; active?: object | null }): Document {
@@ -2009,7 +2009,7 @@ describe('NgGa4Service', () => {
 
             await service.init();
 
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
 
         // A single-label host has no candidates to refuse in the first place — that
@@ -2047,7 +2047,7 @@ describe('NgGa4Service', () => {
             expect(localStorage.getItem).not.toHaveBeenCalled();
             expect(localStorage.setItem).not.toHaveBeenCalled();
             expect(crypto.randomUUID).not.toHaveBeenCalled();
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
             httpMock.expectNone(() => true);
             expect((service as any).visibilityListener).toBeUndefined();
             expect((service as any).chromeStorageListener).toBeUndefined();
@@ -2398,7 +2398,7 @@ describe('NgGa4Service', () => {
             service.setUserProperties({ seats: null, region: 'eu' });
 
             const body = (service.trackEvent('test_event'), nextBody());
-            expect(body['user_properties']).toEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
+            expect(body['user_properties']).toStrictEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
             expect(body['events'][0]['params']['plan']).toBeUndefined();
 
             service.setUserProperties(null);
@@ -2411,24 +2411,24 @@ describe('NgGa4Service', () => {
             await service.init();
             service.setUserProperties({ plan: 'pro', user_id: 'u1' });
 
-            expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+            expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
             expect(console.warn).toHaveBeenCalledWith('[ng-ga4] setUserProperties() dropped:', expect.any(Array));
         });
 
         it('persists to localStorage and restores on the next load', async () => {
             await service.init();
             service.setUserProperties({ plan: 'pro' });
-            expect(stored()).toEqual({ plan: 'pro' });
+            expect(stored()).toStrictEqual({ plan: 'pro' });
 
             reconfigureTestBed();
             await service.init();
-            expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+            expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
         });
 
         it('cleans up stored entries that no longer validate', async () => {
             mockLocalStorage['ga_user_properties'] = JSON.stringify({ plan: 'pro', ga_x: 'y' });
             await service.init();
-            expect(stored()).toEqual({ plan: 'pro' });
+            expect(stored()).toStrictEqual({ plan: 'pro' });
 
             mockLocalStorage['ga_user_properties'] = '{not json';
             reconfigureTestBed();
@@ -2457,7 +2457,7 @@ describe('NgGa4Service', () => {
 
                 const writes = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === 'ga_user_properties');
                 expect(writes.length).toBe(1);
-                expect(stored()).toEqual({ plan: 'pro', region: 'eu', seats: 5 });
+                expect(stored()).toStrictEqual({ plan: 'pro', region: 'eu', seats: 5 });
             });
 
             it('applies setUserProperties(null) to what was stored', async () => {
@@ -2466,7 +2466,7 @@ describe('NgGa4Service', () => {
                 service.setUserProperties({ region: 'eu' });
                 await service.init();
 
-                expect(sentUserProperties()).toEqual({ region: { value: 'eu' } });
+                expect(sentUserProperties()).toStrictEqual({ region: { value: 'eu' } });
             });
 
             it('keeps a call made while disabled and applies it once enabled', async () => {
@@ -2477,7 +2477,7 @@ describe('NgGa4Service', () => {
 
                 service.setEnabled(true);
                 await service.init();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
             });
         });
 
@@ -2496,8 +2496,8 @@ describe('NgGa4Service', () => {
 
                 service.setUserProperties({ region: 'eu' });
 
-                expect(stored()).toEqual({ plan: 'pro', theme: 'dark', region: 'eu' });
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' }, theme: { value: 'dark' }, region: { value: 'eu' } });
+                expect(stored()).toStrictEqual({ plan: 'pro', theme: 'dark', region: 'eu' });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' }, theme: { value: 'dark' }, region: { value: 'eu' } });
             });
 
             it('keeps its own properties, and does not throw, when localStorage refuses writes', async () => {
@@ -2507,7 +2507,7 @@ describe('NgGa4Service', () => {
                 failLocalStorageWrites();
 
                 expect(() => service.setUserProperties({ region: 'eu' })).not.toThrow();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
             });
         });
 
@@ -2519,11 +2519,11 @@ describe('NgGa4Service', () => {
                 await service.init();
                 service.setUserProperties({ plan: 'pro' });
                 await service.flushStorage();
-                expect(stored(chromeLocal)).toEqual({ plan: 'pro' });
+                expect(stored(chromeLocal)).toStrictEqual({ plan: 'pro' });
 
                 reconfigureTestBed(EXT);
                 await service.init();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
             });
 
             it('merges onto what another context stored, and keeps rapid successive calls', async () => {
@@ -2538,8 +2538,8 @@ describe('NgGa4Service', () => {
                 service.setUserProperties({ region: 'eu' });
                 await service.flushStorage();
 
-                expect(stored(chromeLocal)).toEqual({ theme: 'dark', plan: 'pro', seats: 5, region: 'eu' });
-                expect(sentUserProperties()).toEqual({
+                expect(stored(chromeLocal)).toStrictEqual({ theme: 'dark', plan: 'pro', seats: 5, region: 'eu' });
+                expect(sentUserProperties()).toStrictEqual({
                     theme: { value: 'dark' }, plan: { value: 'pro' }, seats: { value: 5 }, region: { value: 'eu' }
                 });
             });
@@ -2554,7 +2554,7 @@ describe('NgGa4Service', () => {
 
                 service.setUserProperties({ plan: 'pro' });
                 await service.flushStorage();
-                expect(stored()).toEqual({ plan: 'pro' });
+                expect(stored()).toStrictEqual({ plan: 'pro' });
 
                 (window as any).chrome.storage.local.set = set;
                 service.setUserProperties({ region: 'eu' });
@@ -2572,7 +2572,7 @@ describe('NgGa4Service', () => {
                 service.setUserProperties({ region: 'eu' });
 
                 expect(mockLocalStorage['ga_user_properties']).toBeUndefined();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
             });
 
             it('writes them back when consent is granted again', async () => {
@@ -2581,7 +2581,7 @@ describe('NgGa4Service', () => {
                 service.setConsent({ analyticsStorage: 'denied' });
                 service.setConsent({ analyticsStorage: 'granted' });
 
-                expect(stored()).toEqual({ plan: 'pro' });
+                expect(stored()).toStrictEqual({ plan: 'pro' });
             });
 
             it('neither uses nor keeps what a previous visit stored when booting denied', async () => {
@@ -2619,8 +2619,8 @@ describe('NgGa4Service', () => {
                 service.setConsent({ analyticsStorage: 'granted' });
                 await service.flushStorage();
 
-                expect(stored(chromeLocal)).toEqual({ plan: 'pro' });
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+                expect(stored(chromeLocal)).toStrictEqual({ plan: 'pro' });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
             });
         });
     });
@@ -2674,7 +2674,7 @@ describe('NgGa4Service', () => {
 
             const body = takeBody();
             expect(body.timestamp_micros).toBe(NOW_MICROS - 5000);
-            expect(body.events.map((e: any) => e.timestamp_micros)).toEqual([NOW_MICROS - 1000, NOW_MICROS - 5000]);
+            expect(body.events.map((e: any) => e.timestamp_micros)).toStrictEqual([NOW_MICROS - 1000, NOW_MICROS - 5000]);
         });
 
         // GA4 would re-stamp it to exactly 72 hours ago, a time it did not happen at.
@@ -2685,7 +2685,7 @@ describe('NgGa4Service', () => {
             ]);
 
             const body = takeBody();
-            expect(body.events.map((e: any) => e.name)).toEqual(['fresh']);
+            expect(body.events.map((e: any) => e.name)).toStrictEqual(['fresh']);
             expect(body.timestamp_micros).toBe((MOCK_TIMESTAMP - 71 * HOUR_MS) * 1000);
         });
 
@@ -2920,7 +2920,7 @@ describe('NgGa4Service', () => {
             expect(real.request.body.user_agent).toBe(navigator.userAgent);
             // The validation post adds only validation_behavior on top of the real body.
             const { validation_behavior: _behavior, ...validated } = validation.request.body;
-            expect(validated).toEqual(real.request.body);
+            expect(validated).toStrictEqual(real.request.body);
             real.flush('', { status: 204, statusText: 'No Content' });
             validation.flush({ validationMessages: [] });
         });
@@ -3389,7 +3389,7 @@ describe('NgGa4Service', () => {
             service.trackPageView('/home');
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(req.request.body.user_location).toEqual({
+            expect(req.request.body.user_location).toStrictEqual({
                 country_id: 'DE',
                 continent_id: '150',
                 subcontinent_id: '155'
@@ -3406,7 +3406,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('x');
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(req.request.body.user_location).toEqual({ country_id: 'AQ' });
+            expect(req.request.body.user_location).toStrictEqual({ country_id: 'AQ' });
             req.flush('', { status: 204, statusText: 'No Content' });
         });
 
@@ -3605,7 +3605,7 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ measurementId: good, apiSecret: 'secret' });
                 await service.init();
 
-                expect(configWarnings()).toEqual([]);
+                expect(configWarnings()).toStrictEqual([]);
             });
         }
 
@@ -3645,7 +3645,7 @@ describe('NgGa4Service', () => {
             (service as any).warnOnInvalid = false;
             await service.init();
 
-            expect(configWarnings()).toEqual([]);
+            expect(configWarnings()).toStrictEqual([]);
         });
 
         it('should not throw on non-string measurementId or apiSecret from untyped config', async () => {
@@ -3672,7 +3672,7 @@ describe('NgGa4Service', () => {
         it('should not warn until a disabled service is enabled', async () => {
             reconfigureTestBed({ enabled: false, measurementId: 'bogus' });
             await service.init();
-            expect(configWarnings()).toEqual([]);
+            expect(configWarnings()).toStrictEqual([]);
 
             service.setEnabled(true);
             await service.init();
@@ -3944,7 +3944,7 @@ describe('NgGa4Service', () => {
             vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(req.request.body.events.map((e: any) => e.name)).toEqual(['root_http']);
+            expect(req.request.body.events.map((e: any) => e.name)).toStrictEqual(['root_http']);
             req.flush('', { status: 204, statusText: 'No Content' });
             expect(beacon).not.toHaveBeenCalled();
             expect(warn.mock.calls.some(a => String(a[0]).includes('needs HttpClient'))).toBe(false);
@@ -4420,9 +4420,9 @@ describe('NgGa4Service', () => {
             vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['page_view', 'one', 'two']);
+            expect(names(beacons[0])).toStrictEqual(['page_view', 'one', 'two']);
             expect(beacons[0].events.map((e: any) => e.timestamp_micros))
-                .toEqual([0, 100, 200].map(d => (MOCK_TIMESTAMP + d) * 1000));
+                .toStrictEqual([0, 100, 200].map(d => (MOCK_TIMESTAMP + d) * 1000));
             expect(beacons[0].timestamp_micros).toBe(MOCK_TIMESTAMP * 1000);
         });
 
@@ -4436,7 +4436,7 @@ describe('NgGa4Service', () => {
             vi.advanceTimersByTime(1);
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['one', 'two']);
+            expect(names(beacons[0])).toStrictEqual(['one', 'two']);
         });
 
         it('sends at once when a batch reaches 25 events, starting a new one for the 26th', async () => {
@@ -4452,7 +4452,7 @@ describe('NgGa4Service', () => {
             expect(beacons.length).toBe(1);
             vi.advanceTimersByTime(BATCH_DELAY_MS);
             expect(beacons.length).toBe(2);
-            expect(names(beacons[1])).toEqual(['e25']);
+            expect(names(beacons[1])).toStrictEqual(['e25']);
         });
 
         it('flushes when the page is hidden', async () => {
@@ -4463,7 +4463,7 @@ describe('NgGa4Service', () => {
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_hide']);
+            expect(names(beacons[0])).toStrictEqual(['before_hide']);
         });
 
         it('flushes on pagehide', async () => {
@@ -4473,7 +4473,7 @@ describe('NgGa4Service', () => {
             window.dispatchEvent(new Event('pagehide'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_pagehide']);
+            expect(names(beacons[0])).toStrictEqual(['before_pagehide']);
         });
 
         it('does not flush when the page is shown again', async () => {
@@ -4499,7 +4499,7 @@ describe('NgGa4Service', () => {
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['queued', 'page_engagement']);
+            expect(names(beacons[0])).toStrictEqual(['queued', 'page_engagement']);
             expect(beacons[0].events[1].params.engagement_time_msec).toBe(5000);
         });
 
@@ -4510,7 +4510,7 @@ describe('NgGa4Service', () => {
             service.setEnabled(false);
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_disable']);
+            expect(names(beacons[0])).toStrictEqual(['before_disable']);
             vi.advanceTimersByTime(BATCH_DELAY_MS);
             expect(beacons.length).toBe(1);
         });
@@ -4534,9 +4534,9 @@ describe('NgGa4Service', () => {
             vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             expect(beacons.length).toBe(2);
-            expect(names(beacons[0])).toEqual(['granted_one']);
+            expect(names(beacons[0])).toStrictEqual(['granted_one']);
             expect(beacons[0].consent).toBeUndefined();
-            expect(names(beacons[1])).toEqual(['denied_one']);
+            expect(names(beacons[1])).toStrictEqual(['denied_one']);
             expect(beacons[1].consent.ad_user_data).toBe('DENIED');
         });
 
@@ -4570,7 +4570,7 @@ describe('NgGa4Service', () => {
 
             vi.advanceTimersByTime(0);
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['a', 'b']);
+            expect(names(beacons[0])).toStrictEqual(['a', 'b']);
         });
 
         it('falls back to the default delay for an invalid batchDelayMs', async () => {
@@ -4604,7 +4604,7 @@ describe('NgGa4Service', () => {
             vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             const validation = httpMock.expectOne((r) => r.url.includes('debug/mp/collect'));
-            expect(names(validation.request.body)).toEqual(['a', 'b']);
+            expect(names(validation.request.body)).toStrictEqual(['a', 'b']);
             expect(validation.request.body.events.every((e: any) => e.params.debug_mode === 1)).toBe(true);
             validation.flush({ validationMessages: [] });
         });
@@ -4621,7 +4621,7 @@ describe('NgGa4Service', () => {
             vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(names(req.request.body)).toEqual(['a', 'b']);
+            expect(names(req.request.body)).toStrictEqual(['a', 'b']);
             req.flush('', { status: 204, statusText: 'No Content' });
             expect(beacon).not.toHaveBeenCalled();
         });
@@ -4637,7 +4637,7 @@ describe('NgGa4Service', () => {
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_hide']);
+            expect(names(beacons[0])).toStrictEqual(['before_hide']);
             httpMock.expectNone((r) => r.url.includes('mp/collect'));
         });
 
@@ -4648,7 +4648,7 @@ describe('NgGa4Service', () => {
 
             const flushed = service.flush();
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(names(req.request.body)).toEqual(['a']);
+            expect(names(req.request.body)).toStrictEqual(['a']);
             req.flush('', { status: 204, statusText: 'No Content' });
             await flushed;
         });
@@ -5012,7 +5012,7 @@ describe('NgGa4Service', () => {
             const { timestamp_micros, user_agent, ...sent } = JSON.parse(JSON.stringify(req.request.body));
             expect(timestamp_micros).toBe((MOCK_TIMESTAMP + 1000) * 1000);
             expect(user_agent).toBe(navigator.userAgent);
-            expect(stored).toEqual(sent);
+            expect(stored).toStrictEqual(sent);
             expect(stored.events[0].timestamp_micros).toBe((MOCK_TIMESTAMP + 1000) * 1000);
         });
 
@@ -5065,7 +5065,7 @@ describe('NgGa4Service', () => {
             httpMock.match(isCollect).forEach(failOffline);
             await service.flush();
 
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['one', 'two']);
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['one', 'two']);
             const outboxWrites = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === 'ga_outbox');
             expect(outboxWrites.length).toBe(1);
         });
@@ -5080,7 +5080,7 @@ describe('NgGa4Service', () => {
             await initAndDrain();
 
             const req = httpMock.expectOne(isCollect);
-            expect(req.request.body.events.map((e: any) => e.name)).toEqual(['a', 'b', 'c']);
+            expect(req.request.body.events.map((e: any) => e.name)).toStrictEqual(['a', 'b', 'c']);
             expect(req.request.body.timestamp_micros).toBe((MOCK_TIMESTAMP - 3 * HOUR_MS) * 1000);
             req.flush('', ok);
         });
@@ -5100,7 +5100,7 @@ describe('NgGa4Service', () => {
             await service.flush();
 
             httpMock.expectNone(isCollect);
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['first', 'second']);
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['first', 'second']);
         });
 
         it('sends the rest once the probe gets through', async () => {
@@ -5141,7 +5141,7 @@ describe('NgGa4Service', () => {
             failOffline(httpMock.expectOne(isCollect));
 
             expect(await result.delivered).toBe('stored');
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['old3', 'newest']);
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['old3', 'newest']);
         });
 
         it('leaves the outbox alone when init() runs offline', async () => {
@@ -5219,7 +5219,7 @@ describe('NgGa4Service', () => {
             await initAndDrain();
 
             const req = httpMock.expectOne(isCollect);
-            expect(req.request.body.events.map((e: any) => e.name)).toEqual(['recent']);
+            expect(req.request.body.events.map((e: any) => e.name)).toStrictEqual(['recent']);
             req.flush('', ok);
         });
 
@@ -5247,7 +5247,7 @@ describe('NgGa4Service', () => {
             failOffline(httpMock.expectOne(isCollect));
             await service.flush();
 
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['earlier']);
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['earlier']);
             // And it is not retried in a loop: only init() and 'online' drain.
             httpMock.expectNone(isCollect);
         });
@@ -5268,7 +5268,7 @@ describe('NgGa4Service', () => {
             const names = storedOutbox().flatMap(b => b.events.map((e: any) => e.name));
             expect(names.length).toBe(500);
             expect(names[0]).toBe('old1');
-            expect(names.slice(-2)).toEqual(['newest_1', 'newest_2']);
+            expect(names.slice(-2)).toStrictEqual(['newest_1', 'newest_2']);
         });
 
         it('is deleted when analyticsStorage is withdrawn — it holds the client ID', async () => {
@@ -5500,7 +5500,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('test_event');
 
             const req = httpMock.expectOne(r => r.url.includes('/mp/collect'));
-            expect(req.request.body['consent']).toEqual({ ad_user_data: 'GRANTED', ad_personalization: 'DENIED' });
+            expect(req.request.body['consent']).toStrictEqual({ ad_user_data: 'GRANTED', ad_personalization: 'DENIED' });
             req.flush({});
         });
 
@@ -5510,7 +5510,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('test_event');
 
             const req = httpMock.expectOne(r => r.url.includes('/mp/collect'));
-            expect(req.request.body['consent']).toEqual({ ad_user_data: 'DENIED' });
+            expect(req.request.body['consent']).toStrictEqual({ ad_user_data: 'DENIED' });
             req.flush({});
         });
 
@@ -5902,12 +5902,12 @@ describe('NgGa4Service', () => {
             await drainMicrotasks();
 
             // Only the first has actually reached chrome.storage.
-            expect(mock.calls).toEqual(['local.set:ga_session_number']);
+            expect(mock.calls).toStrictEqual(['local.set:ga_session_number']);
 
             mock.release();
             await drainMicrotasks();
 
-            expect(mock.calls).toEqual([
+            expect(mock.calls).toStrictEqual([
                 'local.set:ga_session_number',
                 'session.set:ga_session_id,ga_last_activity'
             ]);
@@ -6083,12 +6083,12 @@ describe('NgGa4Service', () => {
             service.setConsent({ analyticsStorage: 'denied' });
             await drainMicrotasks();
 
-            expect(mock.calls).toEqual(['local.set:ga_session_number']);
+            expect(mock.calls).toStrictEqual(['local.set:ga_session_number']);
 
             await mock.releaseAll();
             await service.flushStorage();
 
-            expect(mock.calls).toEqual([
+            expect(mock.calls).toStrictEqual([
                 'local.set:ga_session_number',
                 'local.remove:ga_client_id,ga_session_number,ga_user_id,ga_user_properties,ga_outbox',
                 'session.remove:ga_session_id,ga_last_activity'
@@ -6153,13 +6153,13 @@ describe('NgGa4Service', () => {
             await service.setUserData({ email: 'John.Smith@gmail.com', phone: '+1 (555) 555-5555' });
             const userData = sentUserData();
 
-            expect(userData).toEqual({ sha256_email_address: [JOHNSMITH_GMAIL], sha256_phone_number: [PHONE_US] });
+            expect(userData).toStrictEqual({ sha256_email_address: [JOHNSMITH_GMAIL], sha256_phone_number: [PHONE_US] });
             expect(JSON.stringify(userData)).not.toContain('gmail');
         });
 
         it('passes addresses and pre-hashed values through', async () => {
             await service.setUserData({ sha256EmailAddress: JOHNSMITH_GMAIL, address: { country: 'US' } });
-            expect(sentUserData()).toEqual({ sha256_email_address: [JOHNSMITH_GMAIL], address: [{ country: 'US' }] });
+            expect(sentUserData()).toStrictEqual({ sha256_email_address: [JOHNSMITH_GMAIL], address: [{ country: 'US' }] });
         });
 
         it('stops sending after setUserData(null)', async () => {

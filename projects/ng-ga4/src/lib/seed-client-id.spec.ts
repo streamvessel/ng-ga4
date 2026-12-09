@@ -149,7 +149,7 @@ describe('seedNgGa4ClientId', () => {
             mockChrome({ ga_client_id: 'already-here' });
 
             expect(await seedNgGa4ClientId()).toBe('already-here');
-            expect(locks.requested).toEqual([]);
+            expect(locks.requested).toStrictEqual([]);
         });
 
         it('both callers end up with one ID, written once, under the real navigator.locks', async () => {
@@ -172,7 +172,7 @@ describe('seedNgGa4ClientId', () => {
 
             await Promise.all([seedNgGa4ClientId(), seedNgGa4ClientId()]);
 
-            expect(locks.requested).toEqual([CLIENT_ID_LOCK_NAME, CLIENT_ID_LOCK_NAME]);
+            expect(locks.requested).toStrictEqual([CLIENT_ID_LOCK_NAME, CLIENT_ID_LOCK_NAME]);
             expect(locks.maxHeld).toBe(1);
         });
 

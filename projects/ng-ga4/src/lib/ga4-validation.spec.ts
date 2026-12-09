@@ -111,14 +111,14 @@ describe('ga4-validation', () => {
     describe('validateEventParams', () => {
         it('passes valid params through untouched with no problems', () => {
             const result = validateEventParams({ method: 'email', value: 3 });
-            expect(result.params).toEqual({ method: 'email', value: 3 });
-            expect(result.problems).toEqual([]);
+            expect(result.params).toStrictEqual({ method: 'email', value: 3 });
+            expect(result.problems).toStrictEqual([]);
         });
 
         it('removes params with invalid names and reports each', () => {
             const result = validateEventParams({ method: 'email', ga_x: 1, 'bad-name': 2 });
-            expect(result.params).toEqual({ method: 'email' });
-            expect(result.problems).toEqual([
+            expect(result.params).toStrictEqual({ method: 'email' });
+            expect(result.problems).toStrictEqual([
                 expect.stringMatching(/^parameter name "ga_x" uses the reserved prefix "ga_"; it was removed$/),
                 expect.stringMatching(/^parameter name "bad-name" must start with a letter.*; it was removed$/)
             ]);
@@ -127,8 +127,8 @@ describe('ga4-validation', () => {
         it('keeps an over-long value but reports it', () => {
             const long = 'a'.repeat(150);
             const result = validateEventParams({ term: long });
-            expect(result.params).toEqual({ term: long });
-            expect(result.problems).toEqual([expect.stringMatching(/150 characters/)]);
+            expect(result.params).toStrictEqual({ term: long });
+            expect(result.problems).toStrictEqual([expect.stringMatching(/150 characters/)]);
         });
 
         it('reports more than 25 params without removing any', () => {
@@ -138,7 +138,7 @@ describe('ga4-validation', () => {
             }
             const result = validateEventParams(params);
             expect(Object.keys(result.params).length).toBe(26);
-            expect(result.problems).toEqual([expect.stringMatching(/26 parameters; the limit is 25/)]);
+            expect(result.problems).toStrictEqual([expect.stringMatching(/26 parameters; the limit is 25/)]);
         });
 
         it('does not count or keep undefined values, which never reach the wire', () => {
@@ -147,8 +147,8 @@ describe('ga4-validation', () => {
                 params[`u${i}`] = undefined;
             }
             const result = validateEventParams(params);
-            expect(result.params).toEqual({ kept: 1 });
-            expect(result.problems).toEqual([]);
+            expect(result.params).toStrictEqual({ kept: 1 });
+            expect(result.problems).toStrictEqual([]);
         });
 
         it('removes invalid names but collects nothing when report is false', () => {
@@ -159,7 +159,7 @@ describe('ga4-validation', () => {
             const result = validateEventParams(params, false);
             expect('ga_x' in result.params).toBe(false);
             expect(Object.keys(result.params).length).toBe(31);
-            expect(result.problems).toEqual([]);
+            expect(result.problems).toStrictEqual([]);
         });
 
         it('does not count dropped params towards the limit', () => {

@@ -154,7 +154,7 @@ describe('formatGaCookie', () => {
 
 describe('registrableDomainCandidates', () => {
     it('offers the shortest candidate first', () => {
-        expect(registrableDomainCandidates('www.example.co.uk')).toEqual([
+        expect(registrableDomainCandidates('www.example.co.uk')).toStrictEqual([
             'co.uk',
             'example.co.uk',
             'www.example.co.uk'
@@ -162,13 +162,13 @@ describe('registrableDomainCandidates', () => {
     });
 
     it('handles a two-label host', () => {
-        expect(registrableDomainCandidates('example.com')).toEqual(['example.com']);
+        expect(registrableDomainCandidates('example.com')).toStrictEqual(['example.com']);
     });
 
     // Three candidates, not two: `example.com` is the registrable domain here and
     // must be tried first, exactly as `co.uk` is tried first for the case above.
     it('handles a deep subdomain', () => {
-        expect(registrableDomainCandidates('a.b.example.com')).toEqual([
+        expect(registrableDomainCandidates('a.b.example.com')).toStrictEqual([
             'example.com',
             'b.example.com',
             'a.b.example.com'
@@ -178,33 +178,33 @@ describe('registrableDomainCandidates', () => {
     // A single label needs no domain attribute, and a cookie cannot be scoped to
     // a bare IP at all, so in both cases there is nothing to trial.
     it('returns nothing for a single-label host', () => {
-        expect(registrableDomainCandidates('localhost')).toEqual([]);
+        expect(registrableDomainCandidates('localhost')).toStrictEqual([]);
     });
 
     it('returns nothing for an IPv4 literal', () => {
-        expect(registrableDomainCandidates('192.168.1.10')).toEqual([]);
+        expect(registrableDomainCandidates('192.168.1.10')).toStrictEqual([]);
     });
 
     it('returns nothing for an IPv6 literal', () => {
-        expect(registrableDomainCandidates('[::1]')).toEqual([]);
+        expect(registrableDomainCandidates('[::1]')).toStrictEqual([]);
     });
 
     it('returns nothing for empty or non-string input', () => {
-        expect(registrableDomainCandidates('')).toEqual([]);
-        expect(registrableDomainCandidates(undefined as any)).toEqual([]);
+        expect(registrableDomainCandidates('')).toStrictEqual([]);
+        expect(registrableDomainCandidates(undefined as any)).toStrictEqual([]);
     });
 
     // An FQDN with a trailing dot is a real thing to navigate to. It yields a
     // bogus-looking 'com.' candidate, which is harmless: the browser rejects it
     // like any other public suffix, and the next candidate is the right one.
     it('passes a trailing-dot FQDN through without special-casing it', () => {
-        expect(registrableDomainCandidates('example.com.')).toEqual(['com.', 'example.com.']);
+        expect(registrableDomainCandidates('example.com.')).toStrictEqual(['com.', 'example.com.']);
     });
 
     // window.location.hostname is always lowercased by the URL parser, and cookie
     // domain matching is case-insensitive, so no normalisation is needed here.
     it('leaves case alone', () => {
-        expect(registrableDomainCandidates('WWW.EXAMPLE.COM')).toEqual([
+        expect(registrableDomainCandidates('WWW.EXAMPLE.COM')).toStrictEqual([
             'EXAMPLE.COM',
             'WWW.EXAMPLE.COM'
         ]);
@@ -213,6 +213,6 @@ describe('registrableDomainCandidates', () => {
     // Nobody is served from a bare public suffix, so offering it as the only
     // candidate costs one rejected trial-set and nothing else.
     it('offers a bare public suffix as its own only candidate', () => {
-        expect(registrableDomainCandidates('co.uk')).toEqual(['co.uk']);
+        expect(registrableDomainCandidates('co.uk')).toStrictEqual(['co.uk']);
     });
 });

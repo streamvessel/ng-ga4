@@ -11,7 +11,7 @@ describe('withLock', () => {
         restore = installLockManager(locks);
 
         expect(await withLock('ng-ga4:outbox', async () => 'done')).toBe('done');
-        expect(locks.requested).toEqual(['ng-ga4:outbox']);
+        expect(locks.requested).toStrictEqual(['ng-ga4:outbox']);
     });
 
     it('names the lock it could not get in the warning', async () => {

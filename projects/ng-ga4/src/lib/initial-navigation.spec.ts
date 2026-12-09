@@ -185,7 +185,7 @@ describe('initial navigation', () => {
 
             const titles = pageViews().map(r =>
                 r.body.events.find((e: any) => e.name === 'page_view').params.page_title);
-            expect(titles).toEqual(['Home Title', 'About Title']);
+            expect(titles).toStrictEqual(['Home Title', 'About Title']);
         });
     });
 
@@ -237,13 +237,13 @@ describe('initial navigation', () => {
         it('installs the subscription before NavigationEnd with a non-blocking router', async () => {
             await bootstrapWithProbe(false);
 
-            expect(order).toEqual(['ga4-subscribed', 'navigation-end']);
+            expect(order).toStrictEqual(['ga4-subscribed', 'navigation-end']);
         });
 
         it('installs the subscription before NavigationEnd with a blocking router', async () => {
             await bootstrapWithProbe(true);
 
-            expect(order).toEqual(['ga4-subscribed', 'navigation-end']);
+            expect(order).toStrictEqual(['ga4-subscribed', 'navigation-end']);
         });
     });
 });

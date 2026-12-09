@@ -65,7 +65,7 @@ describe('NgGa4Service enhanced measurement wiring', () => {
         service.trackPageView('/search?q=shoes');
         clickLink('https://other.test/a.pdf');
 
-        expect(sentEvents().map(e => e.name)).toEqual(['page_view']);
+        expect(sentEvents().map(e => e.name)).toStrictEqual(['page_view']);
     });
 
     it('sends view_search_results after the page view, with session and page_location', async () => {
@@ -87,7 +87,7 @@ describe('NgGa4Service enhanced measurement wiring', () => {
         service.trackPageView('/?s=landing');
         await done;
 
-        expect(sentEvents().map(e => e.name)).toEqual(['page_view', 'view_search_results']);
+        expect(sentEvents().map(e => e.name)).toStrictEqual(['page_view', 'view_search_results']);
     });
 
     it('sends form and video events with the session and the last reported page', async () => {
@@ -106,7 +106,7 @@ describe('NgGa4Service enhanced measurement wiring', () => {
         video.dispatchEvent(new Event('play'));
 
         const [pageView, formStart, videoStart] = sentEvents();
-        expect([pageView.name, formStart.name, videoStart.name]).toEqual(['page_view', 'form_start', 'video_start']);
+        expect([pageView.name, formStart.name, videoStart.name]).toStrictEqual(['page_view', 'form_start', 'video_start']);
         for (const event of [formStart, videoStart]) {
             expect(event.params['page_location']).toBe('https://www.mysite.test/checkout');
             expect(event.params['session_id']).toBe(pageView.params['session_id']);
@@ -120,7 +120,7 @@ describe('NgGa4Service enhanced measurement wiring', () => {
         clickLink('https://other.test/');
 
         const events = sentEvents();
-        expect(events.map(e => e.name)).toEqual(['click']);
+        expect(events.map(e => e.name)).toStrictEqual(['click']);
         expect(events[0].params['link_domain']).toBe('other.test');
         expect(events[0].params['outbound']).toBe(true);
     });
@@ -131,7 +131,7 @@ describe('NgGa4Service enhanced measurement wiring', () => {
         service.ngOnDestroy();
         clickLink('https://other.test/');
 
-        expect(sentEvents()).toEqual([]);
+        expect(sentEvents()).toStrictEqual([]);
     });
 
     it('sends nothing while disabled at runtime', async () => {
@@ -140,7 +140,7 @@ describe('NgGa4Service enhanced measurement wiring', () => {
         service.setEnabled(false);
         clickLink('https://other.test/');
 
-        expect(sentEvents()).toEqual([]);
+        expect(sentEvents()).toStrictEqual([]);
     });
 
     it('registers no listeners on the server', async () => {
@@ -149,6 +149,6 @@ describe('NgGa4Service enhanced measurement wiring', () => {
         clickLink('https://other.test/');
         service.trackPageView('/search?q=x');
 
-        expect(sentEvents()).toEqual([]);
+        expect(sentEvents()).toStrictEqual([]);
     });
 });

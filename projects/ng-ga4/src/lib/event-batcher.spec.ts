@@ -25,9 +25,9 @@ describe('EventBatcher', () => {
         batcher.add(body('c', {}, 2000), null);
 
         const [only, ...rest] = bodies(batcher);
-        expect(rest).toEqual([]);
-        expect(only.events.map(e => e.name)).toEqual(['a', 'b', 'c']);
-        expect(only.events.map(e => e.timestamp_micros)).toEqual([3000, 1000, 2000]);
+        expect(rest).toStrictEqual([]);
+        expect(only.events.map(e => e.name)).toStrictEqual(['a', 'b', 'c']);
+        expect(only.events.map(e => e.timestamp_micros)).toStrictEqual([3000, 1000, 2000]);
     });
 
     it('starts a new batch when the envelope differs', () => {
@@ -37,9 +37,9 @@ describe('EventBatcher', () => {
         batcher.add(body('c', { consent: { ad_user_data: 'DENIED' } }), null);
 
         const batches = bodies(batcher);
-        expect(batches.map(b => b.events.map(e => e.name))).toEqual([['a'], ['b', 'c']]);
+        expect(batches.map(b => b.events.map(e => e.name))).toStrictEqual([['a'], ['b', 'c']]);
         expect(batches[0].consent).toBeUndefined();
-        expect(batches[1].consent).toEqual({ ad_user_data: 'DENIED' });
+        expect(batches[1].consent).toStrictEqual({ ad_user_data: 'DENIED' });
     });
 
     // Merging into an older batch would reorder events across envelopes.
@@ -49,7 +49,7 @@ describe('EventBatcher', () => {
         batcher.add(body('b', { client_id: 'c2' }), null);
         batcher.add(body('c'), null);
 
-        expect(bodies(batcher).map(b => b.events.map(e => e.name))).toEqual([['a'], ['b'], ['c']]);
+        expect(bodies(batcher).map(b => b.events.map(e => e.name))).toStrictEqual([['a'], ['b'], ['c']]);
     });
 
     it('ignores key order and undefined fields when comparing envelopes', () => {
@@ -69,7 +69,7 @@ describe('EventBatcher', () => {
 
         expect(fullness.indexOf(true)).toBe(MP_MAX_EVENTS_PER_REQUEST - 1);
         expect(fullness[MP_MAX_EVENTS_PER_REQUEST]).toBe(false);
-        expect(bodies(batcher).map(b => b.events.length)).toEqual([25, 1]);
+        expect(bodies(batcher).map(b => b.events.length)).toStrictEqual([25, 1]);
     });
 
     it('starts a new batch rather than exceed the byte budget', () => {
@@ -78,7 +78,7 @@ describe('EventBatcher', () => {
         batcher.add({ client_id: 'c1', events: [{ name: 'a', params: { padding } }] }, null);
         batcher.add({ client_id: 'c1', events: [{ name: 'b', params: { padding } }] }, null);
 
-        expect(bodies(batcher).map(b => b.events.length)).toEqual([1, 1]);
+        expect(bodies(batcher).map(b => b.events.length)).toStrictEqual([1, 1]);
     });
 
     it('counts non-ASCII conservatively against the byte budget', () => {
@@ -108,7 +108,7 @@ describe('EventBatcher', () => {
 
         expect(batcher.drain().length).toBe(2);
         expect(batcher.isEmpty).toBe(true);
-        expect(batcher.drain()).toEqual([]);
+        expect(batcher.drain()).toStrictEqual([]);
     });
 
     it('does not mutate the bodies it was given', () => {
@@ -128,6 +128,6 @@ describe('EventBatcher', () => {
         batcher.add(body('c', { client_id: 'c2' }), 't3');
         batcher.add(body('d', { client_id: 'c2' }), 't4');
 
-        expect(batcher.drain().map(b => b.tickets)).toEqual([['t1', 't2'], ['t3', 't4']]);
+        expect(batcher.drain().map(b => b.tickets)).toStrictEqual([['t1', 't2'], ['t3', 't4']]);
     });
 });

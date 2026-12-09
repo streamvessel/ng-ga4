@@ -20,7 +20,7 @@ describe('withClientIdLock', () => {
         restoreLocks = installLockManager(locks);
 
         expect(await withClientIdLock(async () => 'id')).toBe('id');
-        expect(locks.requested).toEqual([CLIENT_ID_LOCK_NAME]);
+        expect(locks.requested).toStrictEqual([CLIENT_ID_LOCK_NAME]);
         expect(CLIENT_ID_LOCK_NAME).toBe('ng-ga4:client-id');
     });
 
@@ -34,11 +34,11 @@ describe('withClientIdLock', () => {
         const second = withClientIdLock(async () => { order.push('b:start'); });
 
         for (let i = 0; i < 10; i++) { await Promise.resolve(); }
-        expect(order).toEqual(['a:start']);
+        expect(order).toStrictEqual(['a:start']);
 
         gate.resolve();
         await Promise.all([first, second]);
-        expect(order).toEqual(['a:start', 'a:end', 'b:start']);
+        expect(order).toStrictEqual(['a:start', 'a:end', 'b:start']);
         expect(locks.maxHeld).toBe(1);
     });
 
@@ -86,7 +86,7 @@ describe('withClientIdLock', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const critical = vi.fn().mockRejectedValue(new Error('storage failed'));
 
-        await expect(withClientIdLock(critical)).rejects.toThrow('storage failed');
+        await expect(withClientIdLock(critical)).rejects.toThrow(/^storage failed$/);
         expect(critical).toHaveBeenCalledTimes(1);
         expect(console.warn).not.toHaveBeenCalled();
     });

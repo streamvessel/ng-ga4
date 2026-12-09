@@ -69,19 +69,19 @@ describe('user properties', () => {
         it('keeps valid values and nulls, drops invalid ones with a message each, and ignores undefined', () => {
             const { update: u, problems } = update({ plan: 'pro', seats: null, user_id: 'x', long: 'x'.repeat(37), later: undefined });
 
-            expect([...u.values]).toEqual([['plan', 'pro'], ['seats', null]]);
+            expect([...u.values]).toStrictEqual([['plan', 'pro'], ['seats', null]]);
             expect(problems.length).toBe(2);
         });
 
         it('lets an invalid later value leave a valid earlier one in place', () => {
-            expect([...update({ plan: 'pro' }, { plan: 'x'.repeat(37) }).update.values]).toEqual([['plan', 'pro']]);
+            expect([...update({ plan: 'pro' }, { plan: 'x'.repeat(37) }).update.values]).toStrictEqual([['plan', 'pro']]);
         });
 
         it('null clears everything folded so far', () => {
             const { update: u } = update({ plan: 'pro' }, null, { region: 'eu' });
 
             expect(u.clear).toBe(true);
-            expect([...u.values]).toEqual([['region', 'eu']]);
+            expect([...u.values]).toStrictEqual([['region', 'eu']]);
         });
     });
 
@@ -90,13 +90,13 @@ describe('user properties', () => {
             const current = { plan: 'free', seats: 2 };
             const { properties } = applyUserPropertyUpdate(current, update({ plan: 'pro', seats: null, region: 'eu' }).update);
 
-            expect(properties).toEqual({ plan: 'pro', region: 'eu' });
-            expect(current).toEqual({ plan: 'free', seats: 2 });
+            expect(properties).toStrictEqual({ plan: 'pro', region: 'eu' });
+            expect(current).toStrictEqual({ plan: 'free', seats: 2 });
         });
 
         it('starts from empty when the update clears', () => {
             expect(applyUserPropertyUpdate({ plan: 'pro' }, update(null, { region: 'eu' }).update).properties)
-                .toEqual({ region: 'eu' });
+                .toStrictEqual({ region: 'eu' });
         });
 
         it('caps at 25, keeping properties already held, including against Object.prototype names', () => {
@@ -120,12 +120,12 @@ describe('user properties', () => {
 
     describe('parseStoredUserProperties()', () => {
         it('reads JSON and keeps only valid entries', () => {
-            expect(parseStoredUserProperties('{"plan":"pro","user_id":"x","bad":{"a":1},"gone":null}')).toEqual({ plan: 'pro' });
+            expect(parseStoredUserProperties('{"plan":"pro","user_id":"x","bad":{"a":1},"gone":null}')).toStrictEqual({ plan: 'pro' });
         });
 
         it('returns an empty map for junk', () => {
             for (const raw of [null, undefined, 'not json', '[1,2]', '42', 42]) {
-                expect(parseStoredUserProperties(raw), String(raw)).toEqual({});
+                expect(parseStoredUserProperties(raw), String(raw)).toStrictEqual({});
             }
         });
     });
@@ -136,7 +136,7 @@ describe('user properties', () => {
     });
 
     it('builds the { name: { value } } payload, or null when empty', () => {
-        expect(toUserPropertiesPayload({ plan: 'pro', tier: 2 })).toEqual({ plan: { value: 'pro' }, tier: { value: 2 } });
+        expect(toUserPropertiesPayload({ plan: 'pro', tier: 2 })).toStrictEqual({ plan: { value: 'pro' }, tier: { value: 2 } });
         expect(toUserPropertiesPayload({})).toBeNull();
     });
 });
