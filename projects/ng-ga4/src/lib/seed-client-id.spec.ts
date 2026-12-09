@@ -50,7 +50,7 @@ describe('seedNgGa4ClientId', () => {
 
     it('returns the stored client ID without overwriting it', async () => {
         const store: Record<string, any> = { ga_client_id: 'already-here' };
-        const setSpy = vi.fn().mockReturnValue(Promise.resolve());
+        const setSpy = vi.fn().mockResolvedValue(undefined);
         mockChrome(store, { set: setSpy });
 
         const result = await seedNgGa4ClientId();

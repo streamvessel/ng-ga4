@@ -167,7 +167,7 @@ describe('NgGa4Service', () => {
     function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string, httpClient: HttpClientSetup = 'testing'): void {
         vi.useRealTimers();
         httpMock.verify();
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+        vi.useFakeTimers();
         vi.setSystemTime(new Date(MOCK_TIMESTAMP));
         // The outgoing instance's listeners (visibilitychange/pagehide) would
         // otherwise dangle on document/window past this reconfigure — see the
@@ -289,7 +289,7 @@ describe('NgGa4Service', () => {
     }
 
     beforeEach(() => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+        vi.useFakeTimers();
         vi.setSystemTime(new Date(MOCK_TIMESTAMP));
 
         mockLocalStorage = {};
@@ -3317,7 +3317,7 @@ describe('NgGa4Service', () => {
             // Only reachable by forcing it, and the one case where GA4 would use user_agent.
             it('still sends user_agent when device collection fails', async () => {
                 vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(CHROME_WINDOWS);
-                vi.spyOn(service as any, 'collectDevice').mockReturnValue(Promise.reject(new Error('boom')));
+                vi.spyOn(service as any, 'collectDevice').mockRejectedValue(new Error('boom'));
                 vi.spyOn(console, 'warn').mockImplementation(() => {});
 
                 await service.init();
@@ -3827,7 +3827,7 @@ describe('NgGa4Service', () => {
         }
 
         function installFetch(): void {
-            fetchSpy = vi.fn().mockReturnValue(Promise.resolve());
+            fetchSpy = vi.fn().mockResolvedValue(undefined);
             vi.spyOn(service as any, 'getFetch').mockReturnValue(fetchSpy);
         }
 
@@ -3983,10 +3983,10 @@ describe('NgGa4Service', () => {
                 const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
                 reconfigureTestBed({ transport: 'beacon', debug: true }, undefined, 'none');
                 installBeacon();
-                const validate = vi.fn().mockReturnValue(Promise.resolve({
+                const validate = vi.fn().mockResolvedValue({
                     ok: true,
                     json: () => Promise.resolve({ validationMessages: [{ description: 'bad' }] })
-                }));
+                });
                 vi.spyOn(service as any, 'getFetch').mockReturnValue(validate);
 
                 await service.init();
@@ -5448,7 +5448,7 @@ describe('NgGa4Service', () => {
 
         it('stops listening for online after destroy', async () => {
             await initAndDrain();
-            const drain = vi.spyOn(service as any, 'drainOutbox').mockReturnValue(Promise.resolve());
+            const drain = vi.spyOn(service as any, 'drainOutbox').mockResolvedValue(undefined);
 
             service.ngOnDestroy();
             window.dispatchEvent(new Event('online'));
@@ -6239,7 +6239,7 @@ describe('NgGa4Service', () => {
         });
 
         it('warns instead of rejecting when hashing fails', async () => {
-            vi.spyOn(crypto.subtle, 'digest').mockReturnValue(Promise.reject(new Error('boom')));
+            vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('boom'));
             vi.spyOn(console, 'warn').mockImplementation(() => {});
 
             await expect(service.setUserData({ email: 'a@x.com' })).resolves.toBeUndefined();
