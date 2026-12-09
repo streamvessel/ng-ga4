@@ -166,6 +166,9 @@ export class NgGa4Service implements OnDestroy {
     // default beacon chain.
     private readonly transport: 'beacon' | 'xhr';
 
+    // Constructor parameters, not inject(): the constructor is public API, since
+    // apps can construct or extend the service.
+    /* eslint-disable @angular-eslint/prefer-inject */
     constructor(
         // Optional: only transport: 'xhr' needs it. The default beacon chain
         // and debug validation work without provideHttpClient(). Angular 21+
@@ -176,6 +179,7 @@ export class NgGa4Service implements OnDestroy {
         @Inject(NG_GA4_CONFIG) private config: NgGa4Config,
         @Inject(PLATFORM_ID) platformId: object
     ) {
+        /* eslint-enable @angular-eslint/prefer-inject */
         this.isBrowser = isPlatformBrowser(platformId);
         this.consent = new ConsentState(config.consent);
         // config.enabled is only the *initial* value now: a consent banner has to be
