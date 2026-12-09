@@ -63,7 +63,15 @@ TS
 # files must type-check with the app's TypeScript, not just be skipped.
 echo "::group::library declarations"
 node "$HERE/check-min-version.mjs" "$MAJOR"
-npx tsc -p tsconfig.app.json --noEmit --skipLibCheck false
+cat > tsconfig.ng-ga4.json <<'JSON'
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": { "noEmit": true, "skipLibCheck": false, "types": [] },
+    "include": ["node_modules/@stream-vessel/ng-ga4/**/*.d.ts"],
+    "exclude": []
+}
+JSON
+npx tsc -p tsconfig.ng-ga4.json
 echo "::endgroup::"
 
 echo "::group::ng build"

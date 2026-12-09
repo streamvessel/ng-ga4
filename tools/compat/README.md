@@ -12,11 +12,8 @@ For one Angular major, `run.sh`:
 3. Boots the app with `provideNgGa4()` the way the README shows (no
    `provideHttpClient()`), plus `compat-root.ts`, which sets a user ID and user
    properties and tracks one event.
-4. Checks the library's compiled declarations (`ɵɵngDeclare*`) ask for no
-   newer Angular than the app's (`check-min-version.mjs`), and type-checks the
-   app with `skipLibCheck` off, so the library's `.d.ts` files must compile
-   with the app's TypeScript (5.1 for Angular 16). The library itself is built
-   with a newer Angular and TypeScript.
+4. Checks the library's compiled declarations and `.d.ts` files against the
+   app's Angular and TypeScript (see the comment in `run.sh`).
 5. Runs a production build.
 6. Runs `smoke.mjs`: serves the build, opens it in Chrome with GA4's endpoint
    stubbed, and fails unless the event and the router page view both reach

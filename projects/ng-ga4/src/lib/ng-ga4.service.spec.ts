@@ -75,9 +75,15 @@ describe('NgGa4Service', () => {
             events: routerEvents$.asObservable()
         };
 
+        // Angular 21+ provides HttpClient in root even without provideHttpClient();
+        // null stands in for an app on 16–20 that never registered it.
+        const http = withHttpClient
+            ? { imports: [HttpClientTestingModule], providers: [] }
+            : { imports: [], providers: [{ provide: HttpClient, useValue: null }] };
+
         TestBed.resetTestingModule();
         TestBed.configureTestingModule({
-            imports: withHttpClient ? [HttpClientTestingModule] : [],
+            imports: http.imports,
             providers: [
                 NgGa4Service,
                 { provide: Router, useValue: mockRouter },
@@ -85,10 +91,7 @@ describe('NgGa4Service', () => {
                 // Only override when a test asks for it; the testing module's own
                 // 'browser' value is what the rest of the suite should run under.
                 ...(platformId ? [{ provide: PLATFORM_ID, useValue: platformId }] : []),
-                // Angular 21+ provides HttpClient in root even without
-                // provideHttpClient(); null stands in for an app on 16–20 that
-                // never registered it.
-                ...(withHttpClient ? [] : [{ provide: HttpClient, useValue: null }])
+                ...http.providers
             ]
         });
 
