@@ -12,7 +12,7 @@ describe('deviceFromUserAgent', () => {
         it('reads macOS Safari without asserting the frozen OS version', () => {
             const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Safari/605.1.15';
 
-            expect(deviceFromUserAgent(ua)).toEqual({
+            expect(deviceFromUserAgent(ua)).toStrictEqual({
                 category: 'desktop',
                 operating_system: 'macOS',
                 browser: 'Safari',
@@ -37,7 +37,7 @@ describe('deviceFromUserAgent', () => {
         it('reads iPhone Safari as mobile iOS', () => {
             const ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1';
 
-            expect(deviceFromUserAgent(ua)).toEqual({
+            expect(deviceFromUserAgent(ua)).toStrictEqual({
                 category: 'mobile',
                 operating_system: 'iOS',
                 operating_system_version: '17.4.1',
@@ -87,7 +87,7 @@ describe('deviceFromUserAgent', () => {
         it('reads Firefox on Windows without guessing 10 versus 11', () => {
             const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0';
 
-            expect(deviceFromUserAgent(ua)).toEqual({
+            expect(deviceFromUserAgent(ua)).toStrictEqual({
                 category: 'desktop',
                 operating_system: 'Windows',
                 browser: 'Firefox',
@@ -213,7 +213,7 @@ describe('deviceFromUserAgent', () => {
         ];
         for (const [label, ua, model, touchPoints] of apple) {
             it(`reports ${label} as ${model} by Apple`, () => {
-                expect(deviceFromUserAgent(ua, touchPoints)).toEqual(jasmine.objectContaining({ model, brand: 'Apple' }));
+                expect(deviceFromUserAgent(ua, touchPoints)).toStrictEqual(expect.objectContaining({ model, brand: 'Apple' }));
             });
         }
 
@@ -278,13 +278,13 @@ describe('deviceFromUserAgent', () => {
 
     describe('unparseable input', () => {
         it('returns an empty object rather than guessing', () => {
-            expect(deviceFromUserAgent('')).toEqual({});
-            expect(deviceFromUserAgent('not a user agent at all')).toEqual({});
+            expect(deviceFromUserAgent('')).toStrictEqual({});
+            expect(deviceFromUserAgent('not a user agent at all')).toStrictEqual({});
         });
 
         it('does not throw on undefined-ish input', () => {
             expect(() => deviceFromUserAgent(undefined as unknown as string)).not.toThrow();
-            expect(deviceFromUserAgent(undefined as unknown as string)).toEqual({});
+            expect(deviceFromUserAgent(undefined as unknown as string)).toStrictEqual({});
         });
     });
 });

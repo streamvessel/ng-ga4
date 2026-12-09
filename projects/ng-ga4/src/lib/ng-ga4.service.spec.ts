@@ -1,7 +1,8 @@
+import type { Mock } from 'vitest';
 import { Injector, NgZone, PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
-import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
+import { HttpClientTestingModule, HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, NavigationEnd, NavigationStart } from '@angular/router';
 import { EMPTY, Subject } from 'rxjs';
 import { NgGa4Service } from './ng-ga4.service';
@@ -36,6 +37,10 @@ const defaultConfig: NgGa4Config = {
     transport: 'xhr'
 };
 
+// How the test app gets HttpClient: HttpClientTestingModule, not at all, or
+// only Angular 21+'s root default.
+type HttpClientSetup = 'testing' | 'none' | 'root';
+
 describe('NgGa4Service', () => {
     let service: NgGa4Service;
     let httpMock: HttpTestingController;
@@ -53,7 +58,7 @@ describe('NgGa4Service', () => {
     let fakeLocks: FakeLockManager;
     let restoreLocks: () => void;
 
-    function configureTestBed(config?: Partial<NgGa4Config>, platformId?: string, withHttpClient = true): void {
+    function configureTestBed(config?: Partial<NgGa4Config>, platformId?: string, httpClient: HttpClientSetup = 'testing'): void {
         // Reset here, not just in the top-level beforeEach, so a reconfigureTestBed()
         // mid-spec also gets a clean slate — writtenCookies in particular would
         // otherwise carry stale entries across a reconfigure.
@@ -61,11 +66,11 @@ describe('NgGa4Service', () => {
         writtenCookies = [];
         cookieAcceptsDomain = () => true;
         cookiesEnabled = true;
-        // Headless Chrome (as Karma runs it) reports document.hasFocus() === false,
+        // Headless Chrome (as the tests run it) reports document.hasFocus() === false,
         // which would otherwise start every timer disengaged and make the whole
         // engagement suite depend on window focus the CI runner never has. Stubbed
         // via a controllable flag, not a one-off spyOn, so individual specs can flip
-        // it (Jasmine forbids spying on an already-spied method) to exercise blur.
+        // it (rather than re-spying on an already-spied method) to exercise blur.
         pageEngaged = true;
         pageHidden = undefined;
 
@@ -75,38 +80,48 @@ describe('NgGa4Service', () => {
             events: routerEvents$.asObservable()
         };
 
+        // Angular 21+ provides HttpClient in root even without provideHttpClient():
+        // 'none' stands in for an app on 16–20 that never registered it, and 'root'
+        // for one on 21+ (only the backend is swapped, so nothing leaves the test).
+        const http = {
+            testing: { imports: [HttpClientTestingModule], providers: [] },
+            none: { imports: [], providers: [{ provide: HttpClient, useValue: null }] },
+            root: { imports: [], providers: [provideHttpClientTesting()] }
+        }[httpClient];
+
         TestBed.resetTestingModule();
         TestBed.configureTestingModule({
-            imports: withHttpClient ? [HttpClientTestingModule] : [],
+            imports: http.imports,
             providers: [
                 NgGa4Service,
                 { provide: Router, useValue: mockRouter },
                 { provide: NG_GA4_CONFIG, useValue: { ...defaultConfig, ...config } },
                 // Only override when a test asks for it; the testing module's own
                 // 'browser' value is what the rest of the suite should run under.
-                ...(platformId ? [{ provide: PLATFORM_ID, useValue: platformId }] : [])
+                ...(platformId ? [{ provide: PLATFORM_ID, useValue: platformId }] : []),
+                ...http.providers
             ]
         });
 
         service = TestBed.inject(NgGa4Service);
         // Without HttpClient there is nothing to intercept, so verify() has
         // nothing to check either.
-        httpMock = withHttpClient ? TestBed.inject(HttpTestingController) : { verify: () => undefined } as unknown as HttpTestingController;
+        httpMock = httpClient !== 'none' ? TestBed.inject(HttpTestingController) : { verify: () => undefined } as unknown as HttpTestingController;
 
         // See the pageEngaged comment above: real hasFocus() is not controllable
-        // (or even reliably true) under headless Karma, so the seam is stubbed here
+        // (or even reliably true) under headless Chrome, so the seam is stubbed here
         // for every spec, the same way getCookieJar/setCookie are below.
-        spyOn(service as any, 'isPageEngaged').and.callFake(() => pageEngaged);
-        spyOn(service as any, 'isPageHidden').and.callFake(() => pageHidden ?? !pageEngaged);
+        vi.spyOn(service as any, 'isPageEngaged').mockImplementation(() => pageEngaged);
+        vi.spyOn(service as any, 'isPageHidden').mockImplementation(() => pageHidden ?? !pageEngaged);
 
         // The engagement timer is built from monotonicNow() (performance.now() in
         // production), not Date.now(), so it keeps ticking across an OS suspend —
-        // see the comment on monotonicNow(). jasmine.clock().tick() only advances
+        // see the comment on monotonicNow(). vi.advanceTimersByTime() only advances
         // the mocked Date.now(), so every engagement spec would otherwise measure
         // 0 ms. Stubbed here, before any spec calls init() (EngagementTimer reads
         // the clock immediately in its constructor when started engaged), so
-        // jasmine.clock().tick() keeps driving the existing specs unchanged.
-        spyOn(service as any, 'monotonicNow').and.callFake(() => Date.now());
+        // vi.advanceTimersByTime() keeps driving the existing specs unchanged.
+        vi.spyOn(service as any, 'monotonicNow').mockImplementation(() => Date.now());
 
         // 'xhr' batches like 'beacon' does, so every call would otherwise wait
         // for the batch timer. The bulk of the suite asserts one request per
@@ -115,14 +130,14 @@ describe('NgGa4Service', () => {
         // batchDelayMs explicitly and get the real timer.
         const effective = { ...defaultConfig, ...config };
         if (effective.transport === 'xhr' && effective.batchDelayMs === undefined) {
-            spyOn(service as any, 'scheduleFlush').and.callFake(() => (service as any).flushQueue());
+            vi.spyOn(service as any, 'scheduleFlush').mockImplementation(() => (service as any).flushQueue());
         }
 
         // The service reads and writes cookies through seams precisely so tests can
         // stub them; mutating document.cookie for real would leak between specs and
-        // make results depend on what the Karma browser already holds on localhost.
-        spyOn(service as any, 'getCookieJar').and.callFake(() => cookiesEnabled ? mockCookieJar : '');
-        spyOn(service as any, 'setCookie').and.callFake((cookie: string) => {
+        // make results depend on what the test browser already holds on localhost.
+        vi.spyOn(service as any, 'getCookieJar').mockImplementation(() => cookiesEnabled ? mockCookieJar : '');
+        vi.spyOn(service as any, 'setCookie').mockImplementation((cookie: string) => {
             // The attempt happens regardless — a real document.cookie assignment
             // with cookies disabled, in a cross-site iframe, or with a consent tool
             // stubbing document.cookie is a write the caller believes succeeded.
@@ -149,16 +164,16 @@ describe('NgGa4Service', () => {
         });
     }
 
-    function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string, withHttpClient = true): void {
-        jasmine.clock().uninstall();
+    function reconfigureTestBed(config?: Partial<NgGa4Config>, platformId?: string, httpClient: HttpClientSetup = 'testing'): void {
         httpMock.verify();
-        jasmine.clock().install();
-        jasmine.clock().mockDate(new Date(MOCK_TIMESTAMP));
+        // Replaces the current fake clock.
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(MOCK_TIMESTAMP));
         // The outgoing instance's listeners (visibilitychange/pagehide) would
         // otherwise dangle on document/window past this reconfigure — see the
         // afterEach below for why that matters.
         service?.ngOnDestroy();
-        configureTestBed(config, platformId, withHttpClient);
+        configureTestBed(config, platformId, httpClient);
     }
 
     function setupChromeMock(localStore?: Record<string, any>, sessionStore?: Record<string, any>): void {
@@ -257,7 +272,7 @@ describe('NgGa4Service', () => {
         };
     }
 
-    // The chain is pure microtasks, and jasmine.clock() has mocked setTimeout, so
+    // The chain is pure microtasks, and fake timers have mocked setTimeout, so
     // draining means yielding the microtask queue — not a timer.
     async function drainMicrotasks(): Promise<void> {
         for (let i = 0; i < 10; i++) {
@@ -274,18 +289,18 @@ describe('NgGa4Service', () => {
     }
 
     beforeEach(() => {
-        jasmine.clock().install();
-        jasmine.clock().mockDate(new Date(MOCK_TIMESTAMP));
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(MOCK_TIMESTAMP));
 
         mockLocalStorage = {};
-        spyOn(localStorage, 'getItem').and.callFake((key: string) => mockLocalStorage[key] || null);
-        spyOn(localStorage, 'setItem').and.callFake((key: string, value: string) => { mockLocalStorage[key] = value; });
+        vi.spyOn(localStorage, 'getItem').mockImplementation((key: string) => mockLocalStorage[key] || null);
+        vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => { mockLocalStorage[key] = value; });
         // Deletion (consent withdrawal) is a first-class path now. Without this spy
         // removeItem would hit the real localStorage while reads come from
         // mockLocalStorage, so a delete would appear to silently do nothing.
-        spyOn(localStorage, 'removeItem').and.callFake((key: string) => { delete mockLocalStorage[key]; });
+        vi.spyOn(localStorage, 'removeItem').mockImplementation((key: string) => { delete mockLocalStorage[key]; });
 
-        spyOn(crypto, 'randomUUID').and.returnValue(MOCK_UUID as `${string}-${string}-${string}-${string}-${string}`);
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue(MOCK_UUID as `${string}-${string}-${string}-${string}-${string}`);
 
         originalTitle = document.title;
 
@@ -302,14 +317,14 @@ describe('NgGa4Service', () => {
     afterEach(() => {
         // Specs that call init() register visibilitychange/pagehide/focus/blur
         // listeners on the real document/window. Without this, ~120 specs' worth of
-        // listeners accumulate across the Karma page, each retaining a dead service
+        // listeners accumulate across the test page, each retaining a dead service
         // and its injector — benign under headless Chrome (isPageEngaged is stubbed,
         // see pageEngaged above) but a leak that would flush through un-spied
         // transports and fire real requests at google-analytics.com in a headed or
         // backgrounded run.
         service?.ngOnDestroy();
         httpMock.verify();
-        jasmine.clock().uninstall();
+        vi.useRealTimers();
         clearChromeMock();
         document.title = originalTitle;
         restoreLocks();
@@ -327,7 +342,7 @@ describe('NgGa4Service', () => {
         });
 
         it('should create and store a client ID in localStorage, minted in gtag\'s shape', async () => {
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
 
             await service.init();
 
@@ -345,7 +360,7 @@ describe('NgGa4Service', () => {
             service.trackPageView('/test');
 
             expect(localStorage.getItem).toHaveBeenCalledWith('ga_client_id');
-            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_client_id', jasmine.anything());
+            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_client_id', expect.anything());
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
             expect(req.request.body.client_id).toBe(MOCK_UUID);
             req.flush('', { status: 204, statusText: 'No Content' });
@@ -376,7 +391,7 @@ describe('NgGa4Service', () => {
 
         it('should fallback to localStorage when chrome.storage not available', async () => {
             reconfigureTestBed({ isExtension: true });
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
 
             // Ensure chrome.storage is not set
             clearChromeMock();
@@ -408,10 +423,7 @@ describe('NgGa4Service', () => {
         beforeEach(() => {
             reconfigureTestBed({ isExtension: true });
             // Distinct IDs per mint, so a double mint is visible.
-            (crypto.randomUUID as jasmine.Spy).and.returnValues(
-                'aaaaaaaa-0000-4000-8000-000000000001' as any,
-                'bbbbbbbb-0000-4000-8000-000000000002' as any
-            );
+            vi.mocked(crypto.randomUUID).mockReturnValueOnce('aaaaaaaa-0000-4000-8000-000000000001' as any).mockReturnValueOnce('bbbbbbbb-0000-4000-8000-000000000002' as any);
         });
 
         it('reads a stored client ID without taking the lock', async () => {
@@ -459,16 +471,16 @@ describe('NgGa4Service', () => {
         });
 
         it('still falls back to localStorage when chrome.storage fails inside the lock', async () => {
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
             setupChromeMock({});
             (window as any).chrome.storage.local.set = () => Promise.reject(new Error('quota exceeded'));
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
 
             await service.init();
 
             expect((service as any).clientId).toBe(MOCK_MINTED_CLIENT_ID);
             // The outbox's own lock, taken after init(), is not part of this.
-            expect(fakeLocks.requested.filter(name => name === CLIENT_ID_LOCK_NAME)).toEqual([CLIENT_ID_LOCK_NAME]);
+            expect(fakeLocks.requested.filter(name => name === CLIENT_ID_LOCK_NAME)).toStrictEqual([CLIENT_ID_LOCK_NAME]);
         });
     });
 
@@ -500,12 +512,12 @@ describe('NgGa4Service', () => {
             await service.init();
 
             expect(localStorage.setItem)
-                .not.toHaveBeenCalledWith('ga_client_id', jasmine.any(String));
+                .not.toHaveBeenCalledWith('ga_client_id', expect.any(String));
         });
 
         it('ignores gtag\'s _ga_<STREAM> session cookie when no _ga is present', async () => {
             mockCookieJar = '_ga_ABC123=GS1.1.1700000000.1.0.1700000000.0.0.0';
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
 
             await service.init();
 
@@ -522,7 +534,7 @@ describe('NgGa4Service', () => {
         });
 
         it('falls back to localStorage when reading the cookie jar throws', async () => {
-            (service as any).getCookieJar.and.throwError('denied');
+            (service as any).getCookieJar.mockImplementation(() => { throw new Error('denied'); });
             mockLocalStorage['ga_client_id'] = 'existing-id';
 
             await service.init();
@@ -533,13 +545,13 @@ describe('NgGa4Service', () => {
         it('writes no cookie by default', async () => {
             await service.init();
 
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
         });
 
         it('ignores a present cookie under clientIdSource: storage', async () => {
             reconfigureTestBed({ clientIdSource: 'storage' });
             mockCookieJar = '_ga=GA1.1.1234567890.1700000000';
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
 
             await service.init();
 
@@ -562,7 +574,7 @@ describe('NgGa4Service', () => {
             reconfigureTestBed({ writeGaCookie: true });
             mockLocalStorage['ga_client_id'] = 'existing-id';
             cookieAcceptsDomain = (domain) => domain === 'example.com';
-            spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
 
             await service.init();
 
@@ -581,7 +593,7 @@ describe('NgGa4Service', () => {
         it('skips candidate domains the browser refuses', async () => {
             reconfigureTestBed({ writeGaCookie: true });
             cookieAcceptsDomain = (domain) => domain === 'example.co.uk';
-            spyOn(service as any, 'getHostname').and.returnValue('www.example.co.uk');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.co.uk');
 
             await service.init();
 
@@ -590,7 +602,7 @@ describe('NgGa4Service', () => {
 
         it('writes without a domain attribute on a single-label host', async () => {
             reconfigureTestBed({ writeGaCookie: true });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
             await service.init();
 
@@ -605,7 +617,7 @@ describe('NgGa4Service', () => {
 
             await service.init();
 
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
 
         it('mints a gtag-format ID and writes it under clientIdSource: cookie', async () => {
@@ -613,8 +625,8 @@ describe('NgGa4Service', () => {
             // Deliberately present: 'cookie' ignores it, which re-identifies that user
             // once — the reason it is not the default.
             mockLocalStorage['ga_client_id'] = 'existing-id';
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(1234567890);
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(1234567890);
 
             await service.init();
 
@@ -629,7 +641,7 @@ describe('NgGa4Service', () => {
 
             // No cookie write of any kind — not even domain-discovery probes, which
             // this path must never run.
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
         });
 
         it('writes no cookie for extensions even with writeGaCookie', async () => {
@@ -640,7 +652,7 @@ describe('NgGa4Service', () => {
 
             // No cookie write of any kind — not even domain-discovery probes, which
             // this path must never run.
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
         });
 
         // Spec 5 stubs this for determinism, so nothing otherwise exercises the
@@ -661,8 +673,8 @@ describe('NgGa4Service', () => {
         // only implied by the other specs in this file.
         it('mints a gtag-shaped ID, not a UUID, for a user with no prior identity', async () => {
             reconfigureTestBed({ writeGaCookie: true });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
 
             await service.init();
 
@@ -676,8 +688,8 @@ describe('NgGa4Service', () => {
         it('replaces a malformed _ga rather than leaving it', async () => {
             reconfigureTestBed({ writeGaCookie: true });
             mockCookieJar = '_ga=garbage';
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
 
             await service.init();
 
@@ -690,7 +702,7 @@ describe('NgGa4Service', () => {
         it('percent-encodes a client ID that would otherwise inject cookie attributes', async () => {
             reconfigureTestBed({ writeGaCookie: true });
             mockLocalStorage['ga_client_id'] = 'evil; max-age=0';
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
             await service.init();
 
@@ -703,7 +715,7 @@ describe('NgGa4Service', () => {
         it('cleans up the domain probe once a candidate sticks', async () => {
             reconfigureTestBed({ writeGaCookie: true });
             cookieAcceptsDomain = (domain) => domain === 'example.com';
-            spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
 
             await service.init();
 
@@ -719,17 +731,17 @@ describe('NgGa4Service', () => {
             await service.init();
 
             expect(sentClientId()).toBe('1234567890.1700000000');
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
 
         it('warns and falls back to auto for an unrecognised clientIdSource', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             reconfigureTestBed({ clientIdSource: 'Cookie' as any });
             mockCookieJar = '_ga=GA1.1.1234567890.1700000000';
 
             await service.init();
 
-            expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(/^\[ng-ga4\].*Cookie/));
+            expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[ng-ga4\].*Cookie/));
             // Falls back to 'auto', which still adopts a present cookie.
             expect(sentClientId()).toBe('1234567890.1700000000');
         });
@@ -742,8 +754,8 @@ describe('NgGa4Service', () => {
         describe('across multiple page loads', () => {
             it('keeps the same client_id under clientIdSource: cookie across two inits when the cookie write is rejected', async () => {
                 reconfigureTestBed({ clientIdSource: 'cookie' });
-                spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
-                spyOn(service as any, 'randomClientIdSeed').and.returnValue(1234567890);
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
+                vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(1234567890);
                 cookieAcceptsDomain = () => false;
 
                 await service.init();
@@ -752,7 +764,7 @@ describe('NgGa4Service', () => {
                 // Simulates the write never landing: cookies disabled, a cross-site
                 // iframe, or a consent tool stubbing document.cookie before consent.
                 reconfigureTestBed({ clientIdSource: 'cookie' });
-                spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
                 cookieAcceptsDomain = () => false;
 
                 await service.init();
@@ -763,8 +775,8 @@ describe('NgGa4Service', () => {
 
             it('keeps the same client_id under clientIdSource: cookie across two inits when the cookie write succeeds', async () => {
                 reconfigureTestBed({ clientIdSource: 'cookie' });
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
-                spyOn(service as any, 'randomClientIdSeed').and.returnValue(1234567890);
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
+                vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(1234567890);
 
                 await service.init();
                 const first = sentClientId();
@@ -773,7 +785,7 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ clientIdSource: 'cookie' });
                 // Simulates the cookie surviving to the next page load.
                 mockCookieJar = gaCookiePair;
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
                 const second = sentClientId();
@@ -795,7 +807,7 @@ describe('NgGa4Service', () => {
                 // writeGaCookie is on.
                 reconfigureTestBed({ writeGaCookie: true });
                 mockCookieJar = '';
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
 
@@ -823,7 +835,7 @@ describe('NgGa4Service', () => {
             it('still writes _ga for a locally-owned client_id on a single-label host', async () => {
                 reconfigureTestBed({ writeGaCookie: true });
                 mockLocalStorage['ga_client_id'] = 'existing-local-id';
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
 
@@ -839,8 +851,8 @@ describe('NgGa4Service', () => {
             it('keeps the same client_id under clientIdSource: cookie across two inits when cookies are disabled entirely', async () => {
                 reconfigureTestBed({ clientIdSource: 'cookie' });
                 cookiesEnabled = false;
-                spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
-                spyOn(service as any, 'randomClientIdSeed').and.returnValue(1234567890);
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
+                vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(1234567890);
 
                 await service.init();
                 const first = sentClientId();
@@ -851,7 +863,7 @@ describe('NgGa4Service', () => {
                 // must be set again here.
                 reconfigureTestBed({ clientIdSource: 'cookie' });
                 cookiesEnabled = false;
-                spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
 
                 await service.init();
                 const second = sentClientId();
@@ -872,7 +884,7 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ writeGaCookie: true });
                 mockLocalStorage['ga_client_id'] = 'existing-id';
                 mockCookieJar = '_ga=GA1.1.existing-id';
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
 
@@ -886,7 +898,7 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ clientIdSource: 'cookie' });
                 mockLocalStorage['ga_client_id'] = '1234567890.1700000000';
                 mockCookieJar = '_ga=GA1.1.1234567890.1700000000';
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
 
@@ -898,7 +910,7 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ writeGaCookie: true });
                 mockLocalStorage['ga_client_id'] = 'existing-id';
                 mockCookieJar = '_ga=GA1.1.existing-id';
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
                 sentClientId();
@@ -913,11 +925,11 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ writeGaCookie: true });
                 mockLocalStorage['ga_client_id'] = 'existing-id';
                 mockCookieJar = '_ga=GA1.1.1234567890.1700000000';
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
 
-                expect(gaWrites()).toEqual([]);
+                expect(gaWrites()).toStrictEqual([]);
                 expect(sentClientId()).toBe('1234567890.1700000000');
             });
 
@@ -927,18 +939,18 @@ describe('NgGa4Service', () => {
 
                 await service.init();
 
-                expect(gaWrites()).toEqual([]);
+                expect(gaWrites()).toStrictEqual([]);
             });
 
             it('does not rewrite its own _ga while analytics storage is denied', async () => {
                 reconfigureTestBed({ consent: { analyticsStorage: 'denied' }, writeGaCookie: true });
                 mockLocalStorage['ga_client_id'] = 'existing-id';
                 mockCookieJar = '_ga=GA1.1.existing-id';
-                spyOn(service as any, 'getHostname').and.returnValue('localhost');
+                vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
                 await service.init();
 
-                expect(gaWrites()).toEqual([]);
+                expect(gaWrites()).toStrictEqual([]);
             });
         });
 
@@ -948,11 +960,11 @@ describe('NgGa4Service', () => {
         it('writes no _ga cookie when cookies are disabled, since every domain probe fails', async () => {
             reconfigureTestBed({ writeGaCookie: true });
             cookiesEnabled = false;
-            spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
 
-            await expectAsync(service.init()).toBeResolved();
+            await expect(service.init()).resolves.toBeUndefined();
 
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
     });
 
@@ -972,14 +984,14 @@ describe('NgGa4Service', () => {
         // XHR, where the suite can assert on the payload. That the flush really does
         // force the beacon is covered separately by its own spec.
         function observeFlushViaXhr(): void {
-            spyOn(service as any, 'getNavigator').and.returnValue({});
-            spyOn(service as any, 'getFetch').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+            vi.spyOn(service as any, 'getFetch').mockReturnValue(undefined);
         }
 
         it('reports the foreground time accrued before a page view', async () => {
             await service.init();
 
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             service.trackPageView('/test');
 
             expect(sentParams()['engagement_time_msec']).toBe(5000);
@@ -988,7 +1000,7 @@ describe('NgGa4Service', () => {
         it('reports the foreground time accrued before a custom event', async () => {
             await service.init();
 
-            jasmine.clock().tick(2500);
+            vi.advanceTimersByTime(2500);
             service.trackEvent('cta_click');
 
             expect(sentParams()['engagement_time_msec']).toBe(2500);
@@ -999,11 +1011,11 @@ describe('NgGa4Service', () => {
         it('reports only the time since the previous hit', async () => {
             await service.init();
 
-            jasmine.clock().tick(3000);
+            vi.advanceTimersByTime(3000);
             service.trackEvent('first');
             expect(sentParams()['engagement_time_msec']).toBe(3000);
 
-            jasmine.clock().tick(1000);
+            vi.advanceTimersByTime(1000);
             service.trackEvent('second');
             expect(sentParams()['engagement_time_msec']).toBe(1000);
         });
@@ -1011,7 +1023,7 @@ describe('NgGa4Service', () => {
         it('lets an explicit caller value override the measurement', async () => {
             await service.init();
 
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             service.trackEvent('video_progress', { engagement_time_msec: 42 });
 
             expect(sentParams()['engagement_time_msec']).toBe(42);
@@ -1028,7 +1040,7 @@ describe('NgGa4Service', () => {
         it('consumes the measured time even when the caller overrides the reported value', async () => {
             await service.init();
 
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             service.trackEvent('video_progress', { engagement_time_msec: 42 });
             expect(sentParams()['engagement_time_msec']).toBe(42);
 
@@ -1042,7 +1054,7 @@ describe('NgGa4Service', () => {
         it('sends the engagement event when the page hides', async () => {
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(7000);
+            vi.advanceTimersByTime(7000);
 
             (service as any).flushEngagement();
 
@@ -1062,7 +1074,7 @@ describe('NgGa4Service', () => {
         it('closes the engaged interval on pagehide so time afterwards does not count', async () => {
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             window.dispatchEvent(new Event('pagehide'));
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
@@ -1070,7 +1082,7 @@ describe('NgGa4Service', () => {
 
             // Simulates a bfcache restore: time passes with the interval already
             // closed by setEngaged(false), and nothing re-engaged it.
-            jasmine.clock().tick(10000);
+            vi.advanceTimersByTime(10000);
 
             service.trackEvent('after_pagehide');
             expect(sentParams()['engagement_time_msec']).toBe(0);
@@ -1082,7 +1094,7 @@ describe('NgGa4Service', () => {
         it('sends nothing on a second flush with no time accrued', async () => {
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(3000);
+            vi.advanceTimersByTime(3000);
 
             (service as any).flushEngagement();
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
@@ -1108,7 +1120,7 @@ describe('NgGa4Service', () => {
         // accrued time, so this floor now only bites visibilitychange and pagehide.
         it('does not flush a visibilitychange below the one-second floor', async () => {
             await service.init();
-            jasmine.clock().tick(500);
+            vi.advanceTimersByTime(500);
 
             pageEngaged = false;
             document.dispatchEvent(new Event('visibilitychange'));
@@ -1118,7 +1130,7 @@ describe('NgGa4Service', () => {
 
         it('preserves sub-floor time for a later hit instead of discarding it', async () => {
             await service.init();
-            jasmine.clock().tick(500);
+            vi.advanceTimersByTime(500);
 
             pageEngaged = false;
             document.dispatchEvent(new Event('visibilitychange'));
@@ -1126,7 +1138,7 @@ describe('NgGa4Service', () => {
 
             pageEngaged = true;
             document.dispatchEvent(new Event('visibilitychange'));
-            jasmine.clock().tick(200);
+            vi.advanceTimersByTime(200);
 
             service.trackEvent('after_short_hide');
             expect(sentParams()['engagement_time_msec']).toBe(700);
@@ -1135,7 +1147,7 @@ describe('NgGa4Service', () => {
         it('does not send when sendEngagementOnHide is false, but keeps the accrued time for later', async () => {
             reconfigureTestBed({ sendEngagementOnHide: false });
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
@@ -1152,7 +1164,7 @@ describe('NgGa4Service', () => {
             reconfigureTestBed({ engagementEventName: 'dwell' });
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
@@ -1166,22 +1178,22 @@ describe('NgGa4Service', () => {
         // nothing validated that before this spec — GA4 returns 2xx and silently
         // drops a hit carrying a reserved or empty name, the worst failure mode.
         it('warns and falls back to page_engagement for an empty engagementEventName', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             reconfigureTestBed({ engagementEventName: '' });
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
-            expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(/^\[ng-ga4\].*engagementEventName/));
+            expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[ng-ga4\].*engagementEventName/));
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
             expect(req.request.body.events[0].name).toBe('page_engagement');
             req.flush('', { status: 204, statusText: 'No Content' });
         });
 
         it('warns and falls back to page_engagement for each reserved Measurement Protocol event name', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             // A sample of the widened reserved list, not just the original four —
             // 'error' and 'screen_view' in particular are names a consumer could
             // plausibly reach for without realising GA4 reserves them.
@@ -1189,11 +1201,11 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ engagementEventName: reserved });
                 observeFlushViaXhr();
                 await service.init();
-                jasmine.clock().tick(4000);
+                vi.advanceTimersByTime(4000);
 
                 (service as any).flushEngagement();
 
-                expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(new RegExp(`^\\[ng-ga4\\].*${reserved}`)));
+                expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^\\[ng-ga4\\].*${reserved}`)));
                 const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
                 expect(req.request.body.events[0].name).toBe('page_engagement');
                 req.flush('', { status: 204, statusText: 'No Content' });
@@ -1204,26 +1216,26 @@ describe('NgGa4Service', () => {
         // else through verbatim. A reviewer confirmed GA4 accepts and silently
         // drops every one of these — 2xx, no error, hit just gone.
         it('rejects a name with the ga_ prefix', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             reconfigureTestBed({ engagementEventName: 'ga_dwell' });
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
-            expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(/^\[ng-ga4\].*ga_dwell/));
+            expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[ng-ga4\].*ga_dwell/));
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
             expect(req.request.body.events[0].name).toBe('page_engagement');
             req.flush('', { status: 204, statusText: 'No Content' });
         });
 
         it('rejects a name containing a space', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             reconfigureTestBed({ engagementEventName: 'my event' });
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
@@ -1233,11 +1245,11 @@ describe('NgGa4Service', () => {
         });
 
         it('rejects a name starting with a digit', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             reconfigureTestBed({ engagementEventName: '9lives' });
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
@@ -1247,11 +1259,11 @@ describe('NgGa4Service', () => {
         });
 
         it('rejects a name longer than 40 characters', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             reconfigureTestBed({ engagementEventName: 'a'.repeat(41) });
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
@@ -1261,12 +1273,12 @@ describe('NgGa4Service', () => {
         });
 
         it('accepts a name exactly 40 characters long', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             const name = 'a'.repeat(40);
             reconfigureTestBed({ engagementEventName: name });
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             (service as any).flushEngagement();
 
@@ -1279,22 +1291,22 @@ describe('NgGa4Service', () => {
         // Validation runs once, in init(), not on every flush — otherwise a
         // misconfigured name would warn on every window switch.
         it('warns once for an invalid engagementEventName, not once per flush', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             reconfigureTestBed({ engagementEventName: 'ga_dwell' });
             observeFlushViaXhr();
             await service.init();
 
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
             (service as any).flushEngagement();
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
                 .flush('', { status: 204, statusText: 'No Content' });
 
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
             (service as any).flushEngagement();
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
                 .flush('', { status: 204, statusText: 'No Content' });
 
-            const engagementNameWarnings = (console.warn as jasmine.Spy).calls.allArgs()
+            const engagementNameWarnings = vi.mocked(console.warn).mock.calls
                 .filter(args => /engagementEventName/.test(String(args[0])));
             expect(engagementNameWarnings.length).toBe(1);
         });
@@ -1302,7 +1314,7 @@ describe('NgGa4Service', () => {
         it('flushes when a visibilitychange to hidden fires', async () => {
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(6000);
+            vi.advanceTimersByTime(6000);
 
             pageEngaged = false;
             document.dispatchEvent(new Event('visibilitychange'));
@@ -1319,7 +1331,7 @@ describe('NgGa4Service', () => {
             pageEngaged = false;
             await service.init();
 
-            jasmine.clock().tick(9000);
+            vi.advanceTimersByTime(9000);
             service.trackEvent('after_blur');
 
             expect(sentParams()['engagement_time_msec']).toBe(0);
@@ -1331,7 +1343,7 @@ describe('NgGa4Service', () => {
         // and shows up on whatever hit comes next.
         it('accrues time on blur but sends nothing, until the next trackEvent', async () => {
             await service.init();
-            jasmine.clock().tick(8000);
+            vi.advanceTimersByTime(8000);
 
             pageEngaged = false;
             window.dispatchEvent(new Event('blur'));
@@ -1344,16 +1356,16 @@ describe('NgGa4Service', () => {
 
         it('resumes accumulation when a focus event follows a blur, keeping the pre-blur time too', async () => {
             await service.init();
-            jasmine.clock().tick(2000);
+            vi.advanceTimersByTime(2000);
 
             pageEngaged = false;
             window.dispatchEvent(new Event('blur'));
             httpMock.expectNone(() => true);   // blur never flushes — see above
 
-            jasmine.clock().tick(4000);   // blurred — must not count
+            vi.advanceTimersByTime(4000);   // blurred — must not count
             pageEngaged = true;
             window.dispatchEvent(new Event('focus'));
-            jasmine.clock().tick(3000);   // engaged again
+            vi.advanceTimersByTime(3000);   // engaged again
 
             service.trackEvent('after_focus');
             // The 2000ms accrued before the blur was never flushed away, so it
@@ -1366,7 +1378,7 @@ describe('NgGa4Service', () => {
         it('does not flush a visibilitychange that leaves the page visible', async () => {
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(3000);
+            vi.advanceTimersByTime(3000);
 
             pageEngaged = false;
             pageHidden = false;
@@ -1380,8 +1392,8 @@ describe('NgGa4Service', () => {
         it('does not reopen the clock when the tab is shown with focus in a child frame', async () => {
             await service.init();
             window.dispatchEvent(new Event('blur'));
-            (service as any).isPageEngaged.and.callThrough();
-            spyOn(service as any, 'getDocument').and.returnValue({
+            (service as any).isPageEngaged.mockReset();
+            vi.spyOn(service as any, 'getDocument').mockReturnValue({
                 visibilityState: 'visible',
                 hasFocus: () => true,
                 activeElement: { localName: 'iframe', shadowRoot: null }
@@ -1389,7 +1401,7 @@ describe('NgGa4Service', () => {
             pageHidden = false;
 
             document.dispatchEvent(new Event('visibilitychange'));
-            jasmine.clock().tick(10000);
+            vi.advanceTimersByTime(10000);
 
             service.trackEvent('after_return_into_a_frame');
             expect(sentParams()['engagement_time_msec']).toBe(0);
@@ -1397,13 +1409,13 @@ describe('NgGa4Service', () => {
 
         it('forces the beacon transport for the hide flush even under transport: xhr', async () => {
             await service.init();
-            jasmine.clock().tick(3000);
-            const beaconSpy = spyOn(service as any, 'trySendBeacon').and.returnValue(true);
+            vi.advanceTimersByTime(3000);
+            const beaconSpy = vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
 
             (service as any).flushEngagement();
 
             expect(beaconSpy).toHaveBeenCalled();
-            expect(JSON.parse(beaconSpy.calls.mostRecent().args[1] as string).events[0].name).toBe('page_engagement');
+            expect(JSON.parse(beaconSpy.mock.lastCall![1] as string).events[0].name).toBe('page_engagement');
             httpMock.expectNone(() => true);
         });
 
@@ -1412,7 +1424,7 @@ describe('NgGa4Service', () => {
             await service.init();
             const before = (service as any).sessionNumber;
 
-            jasmine.clock().tick(31 * 60 * 1000);
+            vi.advanceTimersByTime(31 * 60 * 1000);
             (service as any).flushEngagement();
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
@@ -1432,7 +1444,7 @@ describe('NgGa4Service', () => {
             observeFlushViaXhr();
             await service.init();
 
-            jasmine.clock().tick(31 * 60 * 1000);
+            vi.advanceTimersByTime(31 * 60 * 1000);
             // Another tab rolled 5 minutes ago: live from "now", even though this
             // tab's own in-memory timestamp (still MOCK_TIMESTAMP) is 31 min stale.
             mockLocalStorage['ga_session_id'] = 'S2';
@@ -1455,7 +1467,7 @@ describe('NgGa4Service', () => {
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
                 .flush('', { status: 204, statusText: 'No Content' });
 
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             (service as any).flushEngagement();
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
@@ -1473,7 +1485,7 @@ describe('NgGa4Service', () => {
             observeFlushViaXhr();
             await service.init();
 
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             (service as any).flushEngagement();
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
@@ -1485,7 +1497,7 @@ describe('NgGa4Service', () => {
             observeFlushViaXhr();
             await service.init();
 
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             (service as any).flushEngagement();
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
@@ -1495,8 +1507,8 @@ describe('NgGa4Service', () => {
 
         it('removes its listeners on destroy', async () => {
             await service.init();
-            const documentRemove = spyOn(document, 'removeEventListener').and.callThrough();
-            const windowRemove = spyOn(window, 'removeEventListener').and.callThrough();
+            const documentRemove = vi.spyOn(document, 'removeEventListener');
+            const windowRemove = vi.spyOn(window, 'removeEventListener');
 
             service.ngOnDestroy();
 
@@ -1517,17 +1529,17 @@ describe('NgGa4Service', () => {
         it('resumes accumulation on pageshow after a pagehide, without focus or visibilitychange firing', async () => {
             observeFlushViaXhr();
             await service.init();
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             window.dispatchEvent(new Event('pagehide'));
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
                 .flush('', { status: 204, statusText: 'No Content' });
 
-            jasmine.clock().tick(10000);   // hidden — nothing has reopened it yet
+            vi.advanceTimersByTime(10000);   // hidden — nothing has reopened it yet
 
             pageEngaged = true;
             window.dispatchEvent(new Event('pageshow'));
-            jasmine.clock().tick(3000);   // engaged again after the bfcache restore
+            vi.advanceTimersByTime(3000);   // engaged again after the bfcache restore
 
             service.trackEvent('after_pageshow');
             expect(sentParams()['engagement_time_msec']).toBe(3000);
@@ -1543,7 +1555,7 @@ describe('NgGa4Service', () => {
             await service.init();
             const activityAtInit = Number(mockLocalStorage['ga_last_activity']);
 
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             (service as any).flushEngagement();
 
             expect(Number(mockLocalStorage['ga_last_activity'])).toBeGreaterThan(activityAtInit);
@@ -1554,12 +1566,12 @@ describe('NgGa4Service', () => {
     });
 
     // monotonicNow() is stubbed to Date.now() in every other spec (see the
-    // comment in configureTestBed) so jasmine.clock().tick() can drive it — the
+    // comment in configureTestBed) so vi.advanceTimersByTime() can drive it — the
     // real performance.now() path, including the Math.round() that keeps
     // engagement_time_msec an integer, otherwise has zero coverage anywhere.
     describe('monotonicNow() (real implementation)', () => {
         it('returns a non-negative integer from the real clock', () => {
-            (service as any).monotonicNow.and.callThrough();
+            (service as any).monotonicNow.mockReset();
 
             const value = (service as any).monotonicNow();
 
@@ -1572,7 +1584,7 @@ describe('NgGa4Service', () => {
     // pageEngaged comment in configureTestBed) because headless Chrome always
     // reports document.hasFocus() === false, which would otherwise start every
     // timer disengaged. That leaves the real predicate with zero coverage
-    // anywhere else, so it is exercised here directly — via callThrough(), which
+    // anywhere else, so it is exercised here directly — via mockReset(), which
     // restores the spy's original implementation — against a fake document.
     describe('isPageEngaged() (real implementation)', () => {
         function fakeDocument(overrides: { visibilityState?: string; hasFocus?: () => boolean; active?: object | null }): Document {
@@ -1588,11 +1600,11 @@ describe('NgGa4Service', () => {
         }
 
         beforeEach(() => {
-            (service as any).isPageEngaged.and.callThrough();
+            (service as any).isPageEngaged.mockReset();
         });
 
         it('is engaged when visible and focused', () => {
-            spyOn(service as any, 'getDocument').and.returnValue(
+            vi.spyOn(service as any, 'getDocument').mockReturnValue(
                 fakeDocument({ visibilityState: 'visible', hasFocus: () => true })
             );
 
@@ -1600,7 +1612,7 @@ describe('NgGa4Service', () => {
         });
 
         it('is not engaged when visible but unfocused', () => {
-            spyOn(service as any, 'getDocument').and.returnValue(
+            vi.spyOn(service as any, 'getDocument').mockReturnValue(
                 fakeDocument({ visibilityState: 'visible', hasFocus: () => false })
             );
 
@@ -1608,7 +1620,7 @@ describe('NgGa4Service', () => {
         });
 
         it('is not engaged when hidden, even if focused', () => {
-            spyOn(service as any, 'getDocument').and.returnValue(
+            vi.spyOn(service as any, 'getDocument').mockReturnValue(
                 fakeDocument({ visibilityState: 'hidden', hasFocus: () => true })
             );
 
@@ -1619,17 +1631,17 @@ describe('NgGa4Service', () => {
         // from there fires no blur on the page: counted, that time would run on
         // until the page was next hidden.
         it('is not engaged while focus is inside a child frame', () => {
-            const getDocument = spyOn(service as any, 'getDocument');
+            const getDocument = vi.spyOn(service as any, 'getDocument').mockImplementation(() => {});
             for (const frame of ['iframe', 'frame', 'object', 'embed', 'fencedframe']) {
-                getDocument.and.returnValue(fakeDocument({ hasFocus: () => true, active: element(frame) }));
+                getDocument.mockReturnValue(fakeDocument({ hasFocus: () => true, active: element(frame) }));
 
-                expect((service as any).isPageEngaged()).withContext(frame).toBe(false);
+                expect((service as any).isPageEngaged(), frame).toBe(false);
             }
         });
 
         // activeElement is retargeted to the shadow host.
         it('is not engaged while focus is inside a child frame in a shadow root', () => {
-            spyOn(service as any, 'getDocument').and.returnValue(
+            vi.spyOn(service as any, 'getDocument').mockReturnValue(
                 fakeDocument({ hasFocus: () => true, active: element('my-embed', element('iframe')) })
             );
 
@@ -1637,13 +1649,13 @@ describe('NgGa4Service', () => {
         });
 
         it('is engaged when nothing holds focus', () => {
-            spyOn(service as any, 'getDocument').and.returnValue(fakeDocument({ hasFocus: () => true, active: null }));
+            vi.spyOn(service as any, 'getDocument').mockReturnValue(fakeDocument({ hasFocus: () => true, active: null }));
 
             expect((service as any).isPageEngaged()).toBe(true);
         });
 
         it('assumes engaged when hasFocus is unavailable', () => {
-            spyOn(service as any, 'getDocument').and.returnValue(
+            vi.spyOn(service as any, 'getDocument').mockReturnValue(
                 fakeDocument({ visibilityState: 'visible' })
             );
 
@@ -1657,7 +1669,7 @@ describe('NgGa4Service', () => {
         // five idle minutes. Without a document there is no signal that could ever
         // end the span, so this must read as not engaged.
         it('is not engaged when getDocument() returns undefined', () => {
-            spyOn(service as any, 'getDocument').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getDocument').mockReturnValue(undefined);
 
             expect((service as any).isPageEngaged()).toBe(false);
         });
@@ -1685,7 +1697,7 @@ describe('NgGa4Service', () => {
             await service.init();
 
             // Another tab rolls: newer activity, new id, incremented number.
-            jasmine.clock().tick(60000);
+            vi.advanceTimersByTime(60000);
             mockLocalStorage['ga_session_id'] = 'S2';
             mockLocalStorage['ga_last_activity'] = String(MOCK_TIMESTAMP + 60000);
             mockLocalStorage['ga_session_number'] = '4';
@@ -1724,7 +1736,7 @@ describe('NgGa4Service', () => {
             // Another tab advanced the number, then everyone went idle past the timeout.
             mockLocalStorage['ga_session_number'] = '7';
             mockLocalStorage['ga_last_activity'] = String(MOCK_TIMESTAMP + 1000);
-            jasmine.clock().tick(31 * 60 * 1000);
+            vi.advanceTimersByTime(31 * 60 * 1000);
 
             service.trackEvent('after_idle');
 
@@ -1742,7 +1754,7 @@ describe('NgGa4Service', () => {
             mockLocalStorage['ga_session_number'] = '3';
             await service.init();
 
-            jasmine.clock().tick(60000);
+            vi.advanceTimersByTime(60000);
             mockLocalStorage['ga_session_id'] = 'S2';
             mockLocalStorage['ga_last_activity'] = String(MOCK_TIMESTAMP + 60000);
             delete mockLocalStorage['ga_session_number'];
@@ -1769,7 +1781,7 @@ describe('NgGa4Service', () => {
 
             await service.init();
 
-            jasmine.clock().tick(60000);
+            vi.advanceTimersByTime(60000);
             listeners.forEach(fn => fn({
                 ga_session_id: { newValue: 'S2' },
                 ga_last_activity: { newValue: String(MOCK_TIMESTAMP + 60000) }
@@ -1910,10 +1922,10 @@ describe('NgGa4Service', () => {
             await second.init();
             // Both instances now hold the same session read from shared storage.
             // Advance past the timeout so second's own roll, below, is a real one.
-            jasmine.clock().tick(31 * 60 * 1000);
+            vi.advanceTimersByTime(31 * 60 * 1000);
             // Built outside configureTestBed, so it has the real batch timer.
             second.trackEvent('tab_b_rolls');
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
                 .flush('', { status: 204, statusText: 'No Content' });
 
@@ -1936,7 +1948,7 @@ describe('NgGa4Service', () => {
     describe('writeGaCookie options', () => {
         it('writes with an explicit domain and issues no probe cookie', async () => {
             reconfigureTestBed({ writeGaCookie: { domain: '.example.com' } });
-            spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
 
             await service.init();
 
@@ -1948,7 +1960,7 @@ describe('NgGa4Service', () => {
 
         it('emits a custom max-age', async () => {
             reconfigureTestBed({ writeGaCookie: { maxAgeSeconds: 60 } });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
             await service.init();
 
@@ -1957,7 +1969,7 @@ describe('NgGa4Service', () => {
 
         it('emits custom flags in place of the default SameSite=Lax', async () => {
             reconfigureTestBed({ writeGaCookie: { flags: 'SameSite=None; Secure' } });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
             await service.init();
 
@@ -1968,8 +1980,8 @@ describe('NgGa4Service', () => {
 
         it('adds Secure to the default flags on HTTPS', async () => {
             reconfigureTestBed({ writeGaCookie: true });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
-            spyOn(service as any, 'getProtocol').and.returnValue('https:');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
+            vi.spyOn(service as any, 'getProtocol').mockReturnValue('https:');
 
             await service.init();
 
@@ -1979,8 +1991,8 @@ describe('NgGa4Service', () => {
 
         it('omits Secure from the default flags on HTTP', async () => {
             reconfigureTestBed({ writeGaCookie: true });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
-            spyOn(service as any, 'getProtocol').and.returnValue('http:');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
+            vi.spyOn(service as any, 'getProtocol').mockReturnValue('http:');
 
             await service.init();
 
@@ -1992,19 +2004,19 @@ describe('NgGa4Service', () => {
         // nothing" fallback once every candidate domain has been refused.
         it('writes no _ga at all when every candidate domain is refused', async () => {
             reconfigureTestBed({ writeGaCookie: true });
-            spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
             cookieAcceptsDomain = () => false;
 
             await service.init();
 
-            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toEqual([]);
+            expect(writtenCookies.filter(c => c.startsWith('_ga='))).toStrictEqual([]);
         });
 
         // A single-label host has no candidates to refuse in the first place — that
         // is "nothing to try", not "everything refused", so it must still write.
         it('still writes a host-only _ga on a single-label host', async () => {
             reconfigureTestBed({ writeGaCookie: true });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
             await service.init();
 
@@ -2015,7 +2027,7 @@ describe('NgGa4Service', () => {
 
         it('writes with every default when given an empty options object', async () => {
             reconfigureTestBed({ writeGaCookie: {} });
-            spyOn(service as any, 'getHostname').and.returnValue('localhost');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('localhost');
 
             await service.init();
 
@@ -2035,7 +2047,7 @@ describe('NgGa4Service', () => {
             expect(localStorage.getItem).not.toHaveBeenCalled();
             expect(localStorage.setItem).not.toHaveBeenCalled();
             expect(crypto.randomUUID).not.toHaveBeenCalled();
-            expect(writtenCookies).toEqual([]);
+            expect(writtenCookies).toStrictEqual([]);
             httpMock.expectNone(() => true);
             expect((service as any).visibilityListener).toBeUndefined();
             expect((service as any).chromeStorageListener).toBeUndefined();
@@ -2053,7 +2065,7 @@ describe('NgGa4Service', () => {
 
         it('should not read the user agent on the server', async () => {
             reconfigureTestBed({}, 'server');
-            const uaSpy = spyOn<any>(service, 'getUserAgentString').and.callThrough();
+            const uaSpy = vi.spyOn(service as any, 'getUserAgentString');
 
             await service.init();
             service.trackEvent('ssr_event');
@@ -2113,7 +2125,7 @@ describe('NgGa4Service', () => {
             });
 
             it('falls back to no title when there is no document', () => {
-                spyOn(service as any, 'getDocument').and.returnValue(undefined);
+                vi.spyOn(service as any, 'getDocument').mockReturnValue(undefined);
 
                 service.trackPageView('/worker');
 
@@ -2151,14 +2163,14 @@ describe('NgGa4Service', () => {
         });
 
         it('should redact api_secret from console.error payload on HTTP failure', async () => {
-            spyOn(console, 'error');
+            vi.spyOn(console, 'error').mockImplementation(() => {});
 
             service.trackPageView('/test');
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
             req.error(new ProgressEvent('network error'), { status: 500, statusText: 'Server Error' });
 
             expect(console.error).toHaveBeenCalled();
-            const logged = (console.error as jasmine.Spy).calls.mostRecent().args;
+            const logged = vi.mocked(console.error).mock.lastCall!;
             const serialized = JSON.stringify(logged);
             expect(serialized).not.toContain('test-secret');
             expect(serialized).toContain('api_secret=***');
@@ -2252,7 +2264,7 @@ describe('NgGa4Service', () => {
         // rules are the only feedback a consumer ever gets.
         describe('validation', () => {
             beforeEach(() => {
-                spyOn(console, 'warn');
+                vi.spyOn(console, 'warn').mockImplementation(() => {});
             });
 
             it('does not send an event with a reserved name, and warns naming the rule', () => {
@@ -2260,12 +2272,12 @@ describe('NgGa4Service', () => {
 
                 httpMock.expectNone((r) => r.url.includes('mp/collect'));
                 expect(console.warn).toHaveBeenCalledWith(
-                    jasmine.stringMatching(/^\[ng-ga4\] trackEvent\("session_start"\): .*"session_start" is reserved.*not sent/)
+                    expect.stringMatching(/^\[ng-ga4\] trackEvent\("session_start"\): .*"session_start" is reserved.*not sent/)
                 );
             });
 
             it('does not touch session state for a dropped event', () => {
-                const ensureSession = spyOn<any>(service, 'ensureSession').and.callThrough();
+                const ensureSession = vi.spyOn(service as any, 'ensureSession');
 
                 service.trackEvent('my-event');
 
@@ -2279,10 +2291,10 @@ describe('NgGa4Service', () => {
                 const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
                 const params = req.request.body.events[0].params;
                 expect(params.method).toBe('email');
-                expect('ga_source' in params).toBeFalse();
-                expect('firebase_conversion' in params).toBeFalse();
-                expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(/^\[ng-ga4\] trackEvent\("signup"\): .*"ga_source".*removed/));
-                expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(/"firebase_conversion" is reserved.*removed/));
+                expect('ga_source' in params).toBe(false);
+                expect('firebase_conversion' in params).toBe(false);
+                expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[ng-ga4\] trackEvent\("signup"\): .*"ga_source".*removed/));
+                expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/"firebase_conversion" is reserved.*removed/));
                 req.flush('', { status: 204, statusText: 'No Content' });
             });
 
@@ -2302,7 +2314,7 @@ describe('NgGa4Service', () => {
 
                 const second = httpMock.expectOne((r) => r.url.includes('mp/collect'));
                 expect(Object.keys(second.request.body.events[0].params).length).toBe(26);
-                expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(/26 parameters; the limit is 25/));
+                expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/26 parameters; the limit is 25/));
                 second.flush('', { status: 204, statusText: 'No Content' });
             });
 
@@ -2311,7 +2323,7 @@ describe('NgGa4Service', () => {
 
                 const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
                 expect(req.request.body.events[0].name).toBe('ad_impression');
-                expect(console.warn).toHaveBeenCalledWith(jasmine.stringMatching(/"ad_impression" is documented for App streams/));
+                expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/"ad_impression" is documented for App streams/));
                 req.flush('', { status: 204, statusText: 'No Content' });
             });
 
@@ -2332,7 +2344,7 @@ describe('NgGa4Service', () => {
 
                 service.trackEvent('signup', { _private: 1, method: 'email', note: 'x'.repeat(101) });
                 const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-                expect('_private' in req.request.body.events[0].params).toBeFalse();
+                expect('_private' in req.request.body.events[0].params).toBe(false);
                 req.flush('', { status: 204, statusText: 'No Content' });
 
                 service.trackEvent('ad_impression');
@@ -2367,7 +2379,7 @@ describe('NgGa4Service', () => {
         }
 
         function failLocalStorageWrites(): void {
-            (localStorage.setItem as jasmine.Spy).and.callFake((key: string, value: string) => {
+            vi.mocked(localStorage.setItem).mockImplementation((key: string, value: string) => {
                 if (key === 'ga_user_properties') {
                     throw new Error('QuotaExceededError');
                 }
@@ -2386,7 +2398,7 @@ describe('NgGa4Service', () => {
             service.setUserProperties({ seats: null, region: 'eu' });
 
             const body = (service.trackEvent('test_event'), nextBody());
-            expect(body['user_properties']).toEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
+            expect(body['user_properties']).toStrictEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
             expect(body['events'][0]['params']['plan']).toBeUndefined();
 
             service.setUserProperties(null);
@@ -2395,28 +2407,28 @@ describe('NgGa4Service', () => {
         });
 
         it('drops invalid properties with a dev-mode warning', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             await service.init();
             service.setUserProperties({ plan: 'pro', user_id: 'u1' });
 
-            expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
-            expect(console.warn).toHaveBeenCalledWith('[ng-ga4] setUserProperties() dropped:', jasmine.any(Array));
+            expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
+            expect(console.warn).toHaveBeenCalledWith('[ng-ga4] setUserProperties() dropped:', expect.any(Array));
         });
 
         it('persists to localStorage and restores on the next load', async () => {
             await service.init();
             service.setUserProperties({ plan: 'pro' });
-            expect(stored()).toEqual({ plan: 'pro' });
+            expect(stored()).toStrictEqual({ plan: 'pro' });
 
             reconfigureTestBed();
             await service.init();
-            expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+            expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
         });
 
         it('cleans up stored entries that no longer validate', async () => {
             mockLocalStorage['ga_user_properties'] = JSON.stringify({ plan: 'pro', ga_x: 'y' });
             await service.init();
-            expect(stored()).toEqual({ plan: 'pro' });
+            expect(stored()).toStrictEqual({ plan: 'pro' });
 
             mockLocalStorage['ga_user_properties'] = '{not json';
             reconfigureTestBed();
@@ -2428,12 +2440,12 @@ describe('NgGa4Service', () => {
         it('does not rewrite storage when a call changes nothing', async () => {
             await service.init();
             service.setUserProperties({ plan: 'pro' });
-            (localStorage.setItem as jasmine.Spy).calls.reset();
+            vi.mocked(localStorage.setItem).mockClear();
 
             service.setUserProperties({ plan: 'pro' });
             service.setUserProperties({ user_id: 'dropped' });
 
-            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_user_properties', jasmine.anything());
+            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_user_properties', expect.anything());
         });
 
         describe('before init()', () => {
@@ -2443,9 +2455,9 @@ describe('NgGa4Service', () => {
                 service.setUserProperties({ plan: 'pro', seats: 5 });
                 await service.init();
 
-                const writes = (localStorage.setItem as jasmine.Spy).calls.allArgs().filter(([key]) => key === 'ga_user_properties');
+                const writes = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === 'ga_user_properties');
                 expect(writes.length).toBe(1);
-                expect(stored()).toEqual({ plan: 'pro', region: 'eu', seats: 5 });
+                expect(stored()).toStrictEqual({ plan: 'pro', region: 'eu', seats: 5 });
             });
 
             it('applies setUserProperties(null) to what was stored', async () => {
@@ -2454,7 +2466,7 @@ describe('NgGa4Service', () => {
                 service.setUserProperties({ region: 'eu' });
                 await service.init();
 
-                expect(sentUserProperties()).toEqual({ region: { value: 'eu' } });
+                expect(sentUserProperties()).toStrictEqual({ region: { value: 'eu' } });
             });
 
             it('keeps a call made while disabled and applies it once enabled', async () => {
@@ -2465,7 +2477,7 @@ describe('NgGa4Service', () => {
 
                 service.setEnabled(true);
                 await service.init();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
             });
         });
 
@@ -2484,18 +2496,18 @@ describe('NgGa4Service', () => {
 
                 service.setUserProperties({ region: 'eu' });
 
-                expect(stored()).toEqual({ plan: 'pro', theme: 'dark', region: 'eu' });
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' }, theme: { value: 'dark' }, region: { value: 'eu' } });
+                expect(stored()).toStrictEqual({ plan: 'pro', theme: 'dark', region: 'eu' });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' }, theme: { value: 'dark' }, region: { value: 'eu' } });
             });
 
             it('keeps its own properties, and does not throw, when localStorage refuses writes', async () => {
-                spyOn(console, 'warn');
+                vi.spyOn(console, 'warn').mockImplementation(() => {});
                 await service.init();
                 service.setUserProperties({ plan: 'pro' });
                 failLocalStorageWrites();
 
                 expect(() => service.setUserProperties({ region: 'eu' })).not.toThrow();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
             });
         });
 
@@ -2507,11 +2519,11 @@ describe('NgGa4Service', () => {
                 await service.init();
                 service.setUserProperties({ plan: 'pro' });
                 await service.flushStorage();
-                expect(stored(chromeLocal)).toEqual({ plan: 'pro' });
+                expect(stored(chromeLocal)).toStrictEqual({ plan: 'pro' });
 
                 reconfigureTestBed(EXT);
                 await service.init();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
             });
 
             it('merges onto what another context stored, and keeps rapid successive calls', async () => {
@@ -2526,14 +2538,14 @@ describe('NgGa4Service', () => {
                 service.setUserProperties({ region: 'eu' });
                 await service.flushStorage();
 
-                expect(stored(chromeLocal)).toEqual({ theme: 'dark', plan: 'pro', seats: 5, region: 'eu' });
-                expect(sentUserProperties()).toEqual({
+                expect(stored(chromeLocal)).toStrictEqual({ theme: 'dark', plan: 'pro', seats: 5, region: 'eu' });
+                expect(sentUserProperties()).toStrictEqual({
                     theme: { value: 'dark' }, plan: { value: 'pro' }, seats: { value: 5 }, region: { value: 'eu' }
                 });
             });
 
             it('falls back to localStorage when chrome.storage rejects, and clears the copy once it works', async () => {
-                spyOn(console, 'warn');
+                vi.spyOn(console, 'warn').mockImplementation(() => {});
                 setupChromeMock({}, {});
                 reconfigureTestBed(EXT);
                 await service.init();
@@ -2542,7 +2554,7 @@ describe('NgGa4Service', () => {
 
                 service.setUserProperties({ plan: 'pro' });
                 await service.flushStorage();
-                expect(stored()).toEqual({ plan: 'pro' });
+                expect(stored()).toStrictEqual({ plan: 'pro' });
 
                 (window as any).chrome.storage.local.set = set;
                 service.setUserProperties({ region: 'eu' });
@@ -2560,7 +2572,7 @@ describe('NgGa4Service', () => {
                 service.setUserProperties({ region: 'eu' });
 
                 expect(mockLocalStorage['ga_user_properties']).toBeUndefined();
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' }, region: { value: 'eu' } });
             });
 
             it('writes them back when consent is granted again', async () => {
@@ -2569,7 +2581,7 @@ describe('NgGa4Service', () => {
                 service.setConsent({ analyticsStorage: 'denied' });
                 service.setConsent({ analyticsStorage: 'granted' });
 
-                expect(stored()).toEqual({ plan: 'pro' });
+                expect(stored()).toStrictEqual({ plan: 'pro' });
             });
 
             it('neither uses nor keeps what a previous visit stored when booting denied', async () => {
@@ -2607,8 +2619,8 @@ describe('NgGa4Service', () => {
                 service.setConsent({ analyticsStorage: 'granted' });
                 await service.flushStorage();
 
-                expect(stored(chromeLocal)).toEqual({ plan: 'pro' });
-                expect(sentUserProperties()).toEqual({ plan: { value: 'pro' } });
+                expect(stored(chromeLocal)).toStrictEqual({ plan: 'pro' });
+                expect(sentUserProperties()).toStrictEqual({ plan: { value: 'pro' } });
             });
         });
     });
@@ -2638,16 +2650,16 @@ describe('NgGa4Service', () => {
         });
 
         it('stamps a page view', () => {
-            jasmine.clock().tick(1234);
+            vi.advanceTimersByTime(1234);
             service.trackPageView('/a');
 
             expect(takeBody().events[0].timestamp_micros).toBe((MOCK_TIMESTAMP + 1234) * 1000);
         });
 
         it('stamps the hide-time engagement event with the time the page hid', () => {
-            spyOn(service as any, 'getNavigator').and.returnValue({});
-            spyOn(service as any, 'getFetch').and.returnValue(undefined);
-            jasmine.clock().tick(5000);
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+            vi.spyOn(service as any, 'getFetch').mockReturnValue(undefined);
+            vi.advanceTimersByTime(5000);
 
             (service as any).flushEngagement();
 
@@ -2662,7 +2674,7 @@ describe('NgGa4Service', () => {
 
             const body = takeBody();
             expect(body.timestamp_micros).toBe(NOW_MICROS - 5000);
-            expect(body.events.map((e: any) => e.timestamp_micros)).toEqual([NOW_MICROS - 1000, NOW_MICROS - 5000]);
+            expect(body.events.map((e: any) => e.timestamp_micros)).toStrictEqual([NOW_MICROS - 1000, NOW_MICROS - 5000]);
         });
 
         // GA4 would re-stamp it to exactly 72 hours ago, a time it did not happen at.
@@ -2673,7 +2685,7 @@ describe('NgGa4Service', () => {
             ]);
 
             const body = takeBody();
-            expect(body.events.map((e: any) => e.name)).toEqual(['fresh']);
+            expect(body.events.map((e: any) => e.name)).toStrictEqual(['fresh']);
             expect(body.timestamp_micros).toBe((MOCK_TIMESTAMP - 71 * HOUR_MS) * 1000);
         });
 
@@ -2704,14 +2716,14 @@ describe('NgGa4Service', () => {
     describe('timestamp_micros for calls queued during init()', () => {
         it('keeps the time of the call, not the time init() finished', async () => {
             let resolveContext!: () => void;
-            spyOn<any>(service, 'collectContext').and.returnValue(new Promise<void>(r => { resolveContext = r; }));
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(new Promise<void>(r => { resolveContext = r; }));
 
             const initPromise = service.init();
             for (let i = 0; i < 20; i++) { await Promise.resolve(); }
 
             service.trackEvent('during_init');
             service.trackPageView('/during-init');
-            jasmine.clock().tick(4000);
+            vi.advanceTimersByTime(4000);
 
             resolveContext();
             await initPromise;
@@ -2763,7 +2775,7 @@ describe('NgGa4Service', () => {
             req1.flush('', { status: 204, statusText: 'No Content' });
 
             // Advance 20 minutes
-            jasmine.clock().tick(20 * 60 * 1000);
+            vi.advanceTimersByTime(20 * 60 * 1000);
             service.trackPageView('/page2');
 
             const req2 = httpMock.expectOne((r) => r.url.includes('mp/collect'));
@@ -2780,7 +2792,7 @@ describe('NgGa4Service', () => {
             req1.flush('', { status: 204, statusText: 'No Content' });
 
             // Advance 31 minutes
-            jasmine.clock().tick(31 * 60 * 1000);
+            vi.advanceTimersByTime(31 * 60 * 1000);
             service.trackPageView('/page2');
 
             const req2 = httpMock.expectOne((r) => r.url.includes('mp/collect'));
@@ -2798,7 +2810,7 @@ describe('NgGa4Service', () => {
             req1.flush('', { status: 204, statusText: 'No Content' });
 
             // Advance past timeout
-            jasmine.clock().tick(31 * 60 * 1000);
+            vi.advanceTimersByTime(31 * 60 * 1000);
             service.trackPageView('/page2');
 
             const req2 = httpMock.expectOne((r) => r.url.includes('mp/collect'));
@@ -2813,8 +2825,8 @@ describe('NgGa4Service', () => {
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
             req.flush('', { status: 204, statusText: 'No Content' });
 
-            expect(localStorage.setItem).toHaveBeenCalledWith('ga_session_id', jasmine.any(String));
-            expect(localStorage.setItem).toHaveBeenCalledWith('ga_last_activity', jasmine.any(String));
+            expect(localStorage.setItem).toHaveBeenCalledWith('ga_session_id', expect.any(String));
+            expect(localStorage.setItem).toHaveBeenCalledWith('ga_last_activity', expect.any(String));
             expect(localStorage.setItem).toHaveBeenCalledWith('ga_session_number', '1');
         });
 
@@ -2908,7 +2920,7 @@ describe('NgGa4Service', () => {
             expect(real.request.body.user_agent).toBe(navigator.userAgent);
             // The validation post adds only validation_behavior on top of the real body.
             const { validation_behavior: _behavior, ...validated } = validation.request.body;
-            expect(validated).toEqual(real.request.body);
+            expect(validated).toStrictEqual(real.request.body);
             real.flush('', { status: 204, statusText: 'No Content' });
             validation.flush({ validationMessages: [] });
         });
@@ -2942,7 +2954,7 @@ describe('NgGa4Service', () => {
         it('should warn with the messages when validation reports a problem', async () => {
             reconfigureTestBed({ debug: true });
 
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             await service.init();
             service.trackPageView('/test');
 
@@ -2957,7 +2969,7 @@ describe('NgGa4Service', () => {
         it('should not warn when validation comes back clean', async () => {
             reconfigureTestBed({ debug: true });
 
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             await service.init();
             service.trackPageView('/test');
 
@@ -3007,8 +3019,8 @@ describe('NgGa4Service', () => {
                     set: () => Promise.resolve()
                 }
             };
-            spyOn(console, 'warn');
-            spyOn(service as any, 'randomClientIdSeed').and.returnValue(MOCK_CLIENT_ID_SEED);
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.spyOn(service as any, 'randomClientIdSeed').mockReturnValue(MOCK_CLIENT_ID_SEED);
 
             await service.init();
 
@@ -3033,7 +3045,7 @@ describe('NgGa4Service', () => {
                     set: () => Promise.resolve()
                 }
             };
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
 
             await service.init();
             service.trackPageView('/test');
@@ -3056,9 +3068,9 @@ describe('NgGa4Service', () => {
                     set: () => Promise.reject(new Error('session set error'))
                 }
             };
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-            await expectAsync(service.init()).toBeResolved();
+            await expect(service.init()).resolves.toBeUndefined();
         });
 
         it('should fall back to session_number 0 when localStorage value is non-numeric', async () => {
@@ -3110,7 +3122,7 @@ describe('NgGa4Service', () => {
         };
 
         it('attaches request-level device built from userAgentData', async () => {
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData());
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData());
 
             await service.init();
             service.trackEvent('button_click');
@@ -3128,7 +3140,7 @@ describe('NgGa4Service', () => {
         });
 
         it('normalizes Microsoft Edge brand and reports mobile category', async () => {
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData({
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData({
                 mobile: true,
                 high: {
                     platform: 'Android',
@@ -3158,8 +3170,8 @@ describe('NgGa4Service', () => {
         it('falls back to the user-agent string when userAgentData is unavailable', async () => {
             // Safari and Firefox never implement userAgentData, so this is the path
             // most non-Chromium traffic actually takes.
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
-            spyOn<any>(service, 'getUserAgentString').and.returnValue(SAFARI_MACOS);
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
+            vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(SAFARI_MACOS);
 
             await service.init();
             service.trackEvent('x');
@@ -3176,8 +3188,8 @@ describe('NgGa4Service', () => {
         });
 
         it('fills the gaps from the user-agent string when high-entropy hints are blocked', async () => {
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData({ reject: true }));
-            spyOn<any>(service, 'getUserAgentString').and.returnValue(CHROME_WINDOWS);
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData({ reject: true }));
+            vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(CHROME_WINDOWS);
 
             await service.init();
             service.trackEvent('x');
@@ -3193,8 +3205,8 @@ describe('NgGa4Service', () => {
 
         it('prefers userAgentData over the user-agent string when both are present', async () => {
             // Client Hints are authoritative; the UA string is only ever a gap-filler.
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData());
-            spyOn<any>(service, 'getUserAgentString').and.returnValue(SAFARI_MACOS);
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData());
+            vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(SAFARI_MACOS);
 
             await service.init();
             service.trackEvent('x');
@@ -3214,16 +3226,15 @@ describe('NgGa4Service', () => {
                 platform: 'Android',
                 high: { platform: 'Android', model: 'SM-S918B', formFactors: ['Mobile'], fullVersionList: [] }
             });
-            const highSpy = spyOn(uaData, 'getHighEntropyValues').and.callThrough();
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(uaData);
+            const highSpy = vi.spyOn(uaData, 'getHighEntropyValues');
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(uaData);
             // The reduced UA Chrome actually sends: the real model is only in Client Hints.
-            spyOn<any>(service, 'getUserAgentString').and.returnValue(ANDROID_CHROME_REDUCED);
+            vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(ANDROID_CHROME_REDUCED);
 
             await service.init();
             service.trackEvent('x');
 
-            expect(highSpy).toHaveBeenCalledTimes(1);
-            expect((highSpy.calls.mostRecent().args as unknown[])[0]).toEqual(jasmine.arrayContaining(['model', 'formFactors']));
+            expect(highSpy).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining(['model', 'formFactors']));
             const device = takeBody().device;
             expect(device.model).toBe('SM-S918B');
             expect(device.category).toBe('mobile');
@@ -3231,8 +3242,8 @@ describe('NgGa4Service', () => {
         });
 
         it('sends no model when Client Hints report an empty one (desktops)', async () => {
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData({ high: { platform: 'Windows', model: '' } }));
-            spyOn<any>(service, 'getUserAgentString').and.returnValue(CHROME_WINDOWS);
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData({ high: { platform: 'Windows', model: '' } }));
+            vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(CHROME_WINDOWS);
 
             await service.init();
             service.trackEvent('x');
@@ -3243,8 +3254,8 @@ describe('NgGa4Service', () => {
         });
 
         it('does not report the reduced-UA "K" when high-entropy hints are blocked', async () => {
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData({ mobile: true, reject: true }));
-            spyOn<any>(service, 'getUserAgentString').and.returnValue(ANDROID_CHROME_REDUCED);
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData({ mobile: true, reject: true }));
+            vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(ANDROID_CHROME_REDUCED);
 
             await service.init();
             service.trackEvent('x');
@@ -3257,8 +3268,8 @@ describe('NgGa4Service', () => {
             const ANDROID_TABLET_HIGH = { platform: 'Android', model: 'SM-X710', formFactors: ['Desktop'], fullVersionList: [] };
 
             const categoryFor = async (uaData: NonNullable<Parameters<typeof fakeUaData>[0]>): Promise<string> => {
-                spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData(uaData));
-                spyOn<any>(service, 'getUserAgentString').and.returnValue(CHROME_WINDOWS);
+                vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData(uaData));
+                vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(CHROME_WINDOWS);
 
                 await service.init();
                 service.trackEvent('x');
@@ -3281,7 +3292,7 @@ describe('NgGa4Service', () => {
             });
 
             it('does not consult maxTouchPoints when Client Hints are present', async () => {
-                spyOnProperty(navigator, 'maxTouchPoints', 'get').and.returnValue(10);
+                vi.spyOn(navigator, 'maxTouchPoints', 'get').mockReturnValue(10);
 
                 expect(await categoryFor({ mobile: false, platform: 'Windows', high: { platform: 'Windows', formFactors: ['Desktop'] } })).toBe('desktop');
             });
@@ -3289,8 +3300,8 @@ describe('NgGa4Service', () => {
 
         describe('user_agent', () => {
             it('sends the user-agent string as a request-level field, next to device', async () => {
-                spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
-                spyOn<any>(service, 'getUserAgentString').and.returnValue(SAFARI_IPHONE);
+                vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
+                vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(SAFARI_IPHONE);
 
                 await service.init();
                 service.trackEvent('x');
@@ -3304,9 +3315,9 @@ describe('NgGa4Service', () => {
 
             // Only reachable by forcing it, and the one case where GA4 would use user_agent.
             it('still sends user_agent when device collection fails', async () => {
-                spyOn<any>(service, 'getUserAgentString').and.returnValue(CHROME_WINDOWS);
-                spyOn<any>(service, 'collectDevice').and.returnValue(Promise.reject(new Error('boom')));
-                spyOn(console, 'warn');
+                vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(CHROME_WINDOWS);
+                vi.spyOn(service as any, 'collectDevice').mockRejectedValue(new Error('boom'));
+                vi.spyOn(console, 'warn').mockImplementation(() => {});
 
                 await service.init();
                 service.trackEvent('x');
@@ -3318,7 +3329,7 @@ describe('NgGa4Service', () => {
 
             for (const [label, value] of [['empty', ''], ['whitespace-only', '   '], ['missing', undefined]] as const) {
                 it(`omits user_agent when the string is ${label}`, async () => {
-                    spyOn<any>(service, 'getUserAgentString').and.returnValue(value);
+                    vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(value);
 
                     await service.init();
                     service.trackEvent('x');
@@ -3328,7 +3339,7 @@ describe('NgGa4Service', () => {
             }
 
             it('trims surrounding whitespace', async () => {
-                spyOn<any>(service, 'getUserAgentString').and.returnValue(`  ${CHROME_WINDOWS}\n`);
+                vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(`  ${CHROME_WINDOWS}\n`);
 
                 await service.init();
                 service.trackEvent('x');
@@ -3339,8 +3350,8 @@ describe('NgGa4Service', () => {
             it('caps the sent string at 512 characters but parses the whole one', async () => {
                 // In-app browsers append long app tokens; the browser token can sit past 512.
                 const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ' + 'x'.repeat(600) + ' Version/17.4 Safari/605.1.15';
-                spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
-                spyOn<any>(service, 'getUserAgentString').and.returnValue(ua);
+                vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
+                vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(ua);
 
                 await service.init();
                 service.trackEvent('x');
@@ -3355,8 +3366,8 @@ describe('NgGa4Service', () => {
                 const hints = new Promise<any>((resolve) => {
                     releaseHints = () => resolve({ platform: 'Windows', fullVersionList: [] });
                 });
-                spyOn<any>(service, 'getUserAgentData').and.returnValue({ mobile: false, platform: 'Windows', getHighEntropyValues: () => hints });
-                spyOn<any>(service, 'getUserAgentString').and.returnValue(CHROME_WINDOWS);
+                vi.spyOn(service as any, 'getUserAgentData').mockReturnValue({ mobile: false, platform: 'Windows', getHighEntropyValues: () => hints });
+                vi.spyOn(service as any, 'getUserAgentString').mockReturnValue(CHROME_WINDOWS);
 
                 const initPromise = service.init();
                 service.trackEvent('early');
@@ -3372,13 +3383,13 @@ describe('NgGa4Service', () => {
         });
 
         it('derives user_location from the browser time zone', async () => {
-            spyOn<any>(service, 'getTimeZone').and.returnValue('Europe/Berlin');
+            vi.spyOn(service as any, 'getTimeZone').mockReturnValue('Europe/Berlin');
 
             await service.init();
             service.trackPageView('/home');
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(req.request.body.user_location).toEqual({
+            expect(req.request.body.user_location).toStrictEqual({
                 country_id: 'DE',
                 continent_id: '150',
                 subcontinent_id: '155'
@@ -3388,20 +3399,20 @@ describe('NgGa4Service', () => {
         });
 
         it('sends only country_id when the country has no M49 region', async () => {
-            spyOn<any>(service, 'getTimeZone').and.returnValue('Antarctica/Troll');
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getTimeZone').mockReturnValue('Antarctica/Troll');
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
 
             await service.init();
             service.trackEvent('x');
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(req.request.body.user_location).toEqual({ country_id: 'AQ' });
+            expect(req.request.body.user_location).toStrictEqual({ country_id: 'AQ' });
             req.flush('', { status: 204, statusText: 'No Content' });
         });
 
         it('omits user_location when the time zone has no country mapping', async () => {
-            spyOn<any>(service, 'getTimeZone').and.returnValue('UTC');
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getTimeZone').mockReturnValue('UTC');
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
 
             await service.init();
             service.trackEvent('x');
@@ -3413,7 +3424,7 @@ describe('NgGa4Service', () => {
 
         it('does not collect context when disabled', async () => {
             reconfigureTestBed({ enabled: false });
-            const spy = spyOn<any>(service, 'getUserAgentData').and.returnValue(fakeUaData());
+            const spy = vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(fakeUaData());
 
             await service.init();
 
@@ -3434,7 +3445,7 @@ describe('NgGa4Service', () => {
         it('queues trackEvent fired during init() and flushes after clientId is assigned', async () => {
             let resolveContext!: () => void;
             const contextDeferred = new Promise<void>(r => { resolveContext = r; });
-            spyOn<any>(service, 'collectContext').and.returnValue(contextDeferred);
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(contextDeferred);
 
             const initPromise = service.init();
             await flushMicrotasks();
@@ -3457,10 +3468,10 @@ describe('NgGa4Service', () => {
         });
 
         it('validates a queued event once, when it is replayed', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             let resolveContext!: () => void;
             const contextDeferred = new Promise<void>(r => { resolveContext = r; });
-            spyOn<any>(service, 'collectContext').and.returnValue(contextDeferred);
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(contextDeferred);
 
             const initPromise = service.init();
             await flushMicrotasks();
@@ -3471,7 +3482,7 @@ describe('NgGa4Service', () => {
             await flushMicrotasks();
 
             httpMock.expectNone((r) => r.url.includes('mp/collect'));
-            const warnings = (console.warn as jasmine.Spy).calls.allArgs()
+            const warnings = vi.mocked(console.warn).mock.calls
                 .filter(args => /session_start/.test(String(args[0])));
             expect(warnings.length).toBe(1);
         });
@@ -3479,7 +3490,7 @@ describe('NgGa4Service', () => {
         it('queues trackPageView fired during init() and flushes after clientId is assigned', async () => {
             let resolveContext!: () => void;
             const contextDeferred = new Promise<void>(r => { resolveContext = r; });
-            spyOn<any>(service, 'collectContext').and.returnValue(contextDeferred);
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(contextDeferred);
 
             const initPromise = service.init();
             await flushMicrotasks();
@@ -3499,7 +3510,7 @@ describe('NgGa4Service', () => {
         it('flushes multiple queued events in FIFO order', async () => {
             let resolveContext!: () => void;
             const contextDeferred = new Promise<void>(r => { resolveContext = r; });
-            spyOn<any>(service, 'collectContext').and.returnValue(contextDeferred);
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(contextDeferred);
 
             const initPromise = service.init();
             await flushMicrotasks();
@@ -3579,13 +3590,13 @@ describe('NgGa4Service', () => {
 
     describe('config shape warnings', () => {
         function configWarnings(): string[] {
-            return (console.warn as jasmine.Spy).calls.allArgs()
+            return vi.mocked(console.warn).mock.calls
                 .map(args => String(args[0]))
                 .filter(msg => msg.includes('measurementId') || msg.includes('apiSecret'));
         }
 
         beforeEach(() => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
         });
 
         // Lowercase is fine: it is uppercased before sending.
@@ -3594,7 +3605,7 @@ describe('NgGa4Service', () => {
                 reconfigureTestBed({ measurementId: good, apiSecret: 'secret' });
                 await service.init();
 
-                expect(configWarnings()).toEqual([]);
+                expect(configWarnings()).toStrictEqual([]);
             });
         }
 
@@ -3626,7 +3637,7 @@ describe('NgGa4Service', () => {
             reconfigureTestBed({ measurementId: 'bogus', apiSecret: 'top-secret-value' });
             await service.init();
 
-            expect(JSON.stringify((console.warn as jasmine.Spy).calls.allArgs())).not.toContain('top-secret-value');
+            expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain('top-secret-value');
         });
 
         it('should stay silent in production builds without debug', async () => {
@@ -3634,7 +3645,7 @@ describe('NgGa4Service', () => {
             (service as any).warnOnInvalid = false;
             await service.init();
 
-            expect(configWarnings()).toEqual([]);
+            expect(configWarnings()).toStrictEqual([]);
         });
 
         it('should not throw on non-string measurementId or apiSecret from untyped config', async () => {
@@ -3661,7 +3672,7 @@ describe('NgGa4Service', () => {
         it('should not warn until a disabled service is enabled', async () => {
             reconfigureTestBed({ enabled: false, measurementId: 'bogus' });
             await service.init();
-            expect(configWarnings()).toEqual([]);
+            expect(configWarnings()).toStrictEqual([]);
 
             service.setEnabled(true);
             await service.init();
@@ -3798,16 +3809,16 @@ describe('NgGa4Service', () => {
 
     describe('beacon transport (production default)', () => {
         let beaconCalls: Array<{ url: string; body: Blob }>;
-        let beaconSpy: jasmine.Spy;
-        let fetchSpy: jasmine.Spy;
+        let beaconSpy: Mock;
+        let fetchSpy: Mock;
 
         function installBeacon(returnValue = true): void {
             beaconCalls = [];
-            beaconSpy = jasmine.createSpy('sendBeacon').and.callFake((url: string, body: Blob) => {
+            beaconSpy = vi.fn((url: string, body: Blob) => {
                 beaconCalls.push({ url, body });
                 return returnValue;
             });
-            spyOn<any>(service, 'getNavigator').and.returnValue({ sendBeacon: beaconSpy });
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({ sendBeacon: beaconSpy });
         }
 
         async function beaconBody(index = 0): Promise<any> {
@@ -3815,8 +3826,8 @@ describe('NgGa4Service', () => {
         }
 
         function installFetch(): void {
-            fetchSpy = jasmine.createSpy('fetch').and.returnValue(Promise.resolve());
-            spyOn<any>(service, 'getFetch').and.returnValue(fetchSpy);
+            fetchSpy = vi.fn().mockResolvedValue(undefined);
+            vi.spyOn(service as any, 'getFetch').mockReturnValue(fetchSpy);
         }
 
         it('sends production hits via navigator.sendBeacon instead of XHR', async () => {
@@ -3826,7 +3837,7 @@ describe('NgGa4Service', () => {
             await service.init();
             service.trackEvent('extension_installed', { version: '1.4.0' });
             // Batched: nothing leaves until the flush delay elapses.
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             // No XHR was made — afterEach httpMock.verify() also enforces this.
             httpMock.expectNone(() => true);
@@ -3849,7 +3860,7 @@ describe('NgGa4Service', () => {
             await service.init();
             service.trackPageView('/home');
             // Batched: nothing leaves until the flush delay elapses.
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             httpMock.expectNone(() => true);
             expect(beaconCalls.length).toBe(1);
@@ -3864,12 +3875,12 @@ describe('NgGa4Service', () => {
             await service.init();
             service.trackEvent('file_download');
             // Batched: nothing leaves until the flush delay elapses.
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             httpMock.expectNone(() => true);
             expect(beaconSpy).toHaveBeenCalled();
             expect(fetchSpy).toHaveBeenCalled();
-            const [url, init] = fetchSpy.calls.mostRecent().args;
+            const [url, init] = fetchSpy.mock.lastCall!;
             expect(url).toContain('mp/collect');
             expect(init.method).toBe('POST');
             expect(init.keepalive).toBe(true);
@@ -3879,14 +3890,14 @@ describe('NgGa4Service', () => {
 
         it('falls back to fetch(keepalive) when sendBeacon throws synchronously', async () => {
             reconfigureTestBed({ transport: 'beacon' });
-            const throwingBeacon = jasmine.createSpy('sendBeacon').and.throwError('SecurityError');
-            spyOn<any>(service, 'getNavigator').and.returnValue({ sendBeacon: throwingBeacon });
+            const throwingBeacon = vi.fn(() => { throw new Error('SecurityError'); });
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({ sendBeacon: throwingBeacon });
             installFetch();
 
             await service.init();
             service.trackEvent('file_copy_move');
             // Batched: nothing leaves until the flush delay elapses.
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             httpMock.expectNone(() => true);
             expect(throwingBeacon).toHaveBeenCalled();
@@ -3895,13 +3906,13 @@ describe('NgGa4Service', () => {
 
         it('falls back to fetch(keepalive) when sendBeacon is unavailable', async () => {
             reconfigureTestBed({ transport: 'beacon' });
-            spyOn<any>(service, 'getNavigator').and.returnValue({});
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
             installFetch();
 
             await service.init();
             service.trackEvent('file_upload');
             // Batched: nothing leaves until the flush delay elapses.
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             httpMock.expectNone(() => true);
             expect(fetchSpy).toHaveBeenCalled();
@@ -3909,27 +3920,44 @@ describe('NgGa4Service', () => {
 
         it('falls back to XHR when neither sendBeacon nor fetch are available', async () => {
             reconfigureTestBed({ transport: 'beacon' });
-            spyOn<any>(service, 'getNavigator').and.returnValue({});
-            spyOn<any>(service, 'getFetch').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+            vi.spyOn(service as any, 'getFetch').mockReturnValue(undefined);
 
             await service.init();
             service.trackEvent('file_delete');
             // Batched: nothing leaves until the flush delay elapses.
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
             expect(req.request.body.events[0].name).toBe('file_delete');
             req.flush('', { status: 204, statusText: 'No Content' });
         });
 
+        // Angular 21+ provides HttpClient in root, so 'xhr' works without provideHttpClient().
+        it("keeps transport: 'xhr' on HttpClient's root default", async () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS }, undefined, 'root');
+            const beacon = vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
+            await service.init();
+
+            service.trackEvent('root_http');
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
+
+            const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
+            expect(req.request.body.events.map((e: any) => e.name)).toStrictEqual(['root_http']);
+            req.flush('', { status: 204, statusText: 'No Content' });
+            expect(beacon).not.toHaveBeenCalled();
+            expect(warn.mock.calls.some(a => String(a[0]).includes('needs HttpClient'))).toBe(false);
+        });
+
         describe('without HttpClient', () => {
             it('starts and sends over the beacon when the app never provided HttpClient', async () => {
-                reconfigureTestBed({ transport: 'beacon' }, undefined, false);
+                reconfigureTestBed({ transport: 'beacon' }, undefined, 'none');
                 installBeacon();
 
                 await service.init();
                 const result = service.trackEvent('no_http');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
 
                 expect(beaconCalls.length).toBe(1);
                 expect((await beaconBody()).events[0].name).toBe('no_http');
@@ -3937,52 +3965,52 @@ describe('NgGa4Service', () => {
             });
 
             it("warns once and falls back to the beacon for transport: 'xhr'", async () => {
-                const warn = spyOn(console, 'warn');
-                reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS }, undefined, false);
+                const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+                reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS }, undefined, 'none');
                 installBeacon();
 
                 await service.init();
                 service.trackEvent('xhr_without_http');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
 
-                expect(warn.calls.allArgs().filter(a => String(a[0]).includes("transport: 'xhr' needs HttpClient")).length).toBe(1);
+                expect(warn.mock.calls.filter(a => String(a[0]).includes("transport: 'xhr' needs HttpClient")).length).toBe(1);
                 expect(beaconCalls.length).toBe(1);
                 expect((await beaconBody()).events[0].name).toBe('xhr_without_http');
             });
 
             it('validates over fetch in debug mode', async () => {
-                const warn = spyOn(console, 'warn');
-                reconfigureTestBed({ transport: 'beacon', debug: true }, undefined, false);
+                const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+                reconfigureTestBed({ transport: 'beacon', debug: true }, undefined, 'none');
                 installBeacon();
-                const validate = jasmine.createSpy('fetch').and.returnValue(Promise.resolve({
+                const validate = vi.fn().mockResolvedValue({
                     ok: true,
                     json: () => Promise.resolve({ validationMessages: [{ description: 'bad' }] })
-                }));
-                spyOn<any>(service, 'getFetch').and.returnValue(validate);
+                });
+                vi.spyOn(service as any, 'getFetch').mockReturnValue(validate);
 
                 await service.init();
                 service.trackEvent('x');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
                 // Let the fetch and json() promises settle.
                 await Promise.resolve();
                 await Promise.resolve();
                 await Promise.resolve();
 
                 expect(beaconCalls.length).toBe(1);
-                const [url, init] = validate.calls.mostRecent().args;
+                const [url, init] = validate.mock.lastCall!;
                 expect(url).toContain('debug/mp/collect');
                 expect(JSON.parse(init.body).validation_behavior).toBe('ENFORCE_RECOMMENDATIONS');
                 expect(warn).toHaveBeenCalledWith('[ng-ga4] GA4 rejected this payload:', [{ description: 'bad' }]);
             });
 
             it("reports 'failed' when neither sendBeacon nor fetch is available", async () => {
-                reconfigureTestBed({ transport: 'beacon' }, undefined, false);
-                spyOn<any>(service, 'getNavigator').and.returnValue({});
-                spyOn<any>(service, 'getFetch').and.returnValue(undefined);
+                reconfigureTestBed({ transport: 'beacon' }, undefined, 'none');
+                vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+                vi.spyOn(service as any, 'getFetch').mockReturnValue(undefined);
 
                 await service.init();
                 const result = service.trackEvent('nowhere_to_go');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
 
                 expect(await result.delivered).toBe('failed');
             });
@@ -3995,7 +4023,7 @@ describe('NgGa4Service', () => {
             await service.init();
             service.trackEvent('x');
             // Batched: nothing leaves until the flush delay elapses.
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             // The recorded hit goes out on the configured transport, so debug mode
             // exercises the same delivery path production will.
@@ -4020,7 +4048,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('test_event');
 
             const req = nextHit();
-            expect('user_id' in req.request.body).toBeFalse();
+            expect('user_id' in req.request.body).toBe(false);
             req.flush({});
         });
 
@@ -4069,14 +4097,14 @@ describe('NgGa4Service', () => {
                 service.trackEvent('signed_out');
 
                 const req = nextHit();
-                expect('user_id' in req.request.body).toBeFalse();
+                expect('user_id' in req.request.body).toBe(false);
                 req.flush({});
                 expect(mockLocalStorage['ga_user_id']).toBeUndefined();
             });
         }
 
         it('warns and clears on a non-string value', async () => {
-            const warn = spyOn(console, 'warn');
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             await service.init();
             service.setUserId('user-42');
 
@@ -4084,13 +4112,13 @@ describe('NgGa4Service', () => {
             service.trackEvent('bad_id');
 
             const req = nextHit();
-            expect('user_id' in req.request.body).toBeFalse();
+            expect('user_id' in req.request.body).toBe(false);
             req.flush({});
-            expect(warn).toHaveBeenCalledWith(jasmine.stringContaining('must be a string or null'));
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('must be a string or null'));
         });
 
         it('ignores and quietly removes a junk stored value', async () => {
-            const warn = spyOn(console, 'warn');
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             const chromeLocal: Record<string, any> = { ga_client_id: 'chrome-client-id', ga_user_id: { not: 'a string' } };
             setupChromeMock(chromeLocal);
             reconfigureTestBed({ isExtension: true });
@@ -4098,16 +4126,16 @@ describe('NgGa4Service', () => {
             service.trackEvent('test_event');
 
             const req = nextHit();
-            expect('user_id' in req.request.body).toBeFalse();
+            expect('user_id' in req.request.body).toBe(false);
             req.flush({});
             // Not the setUserId() warning: the app never called it.
-            expect(warn).not.toHaveBeenCalledWith(jasmine.stringContaining('setUserId()'));
+            expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('setUserId()'));
             await service.flushStorage();
-            expect('ga_user_id' in chromeLocal).toBeFalse();
+            expect('ga_user_id' in chromeLocal).toBe(false);
         });
 
         it('accepts 256 characters and warns and clears beyond that', async () => {
-            const warn = spyOn(console, 'warn');
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             await service.init();
 
             service.setUserId('a'.repeat(256));
@@ -4119,14 +4147,14 @@ describe('NgGa4Service', () => {
             service.setUserId('a'.repeat(257));
             service.trackEvent('over_limit');
             const over = nextHit();
-            expect('user_id' in over.request.body).toBeFalse();
+            expect('user_id' in over.request.body).toBe(false);
             over.flush({});
-            expect(warn).toHaveBeenCalledWith(jasmine.stringContaining('longer than 256'));
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('longer than 256'));
             expect(mockLocalStorage['ga_user_id']).toBeUndefined();
         });
 
         it('falls back to localStorage when the chrome.storage write fails', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             setupChromeMock();
             reconfigureTestBed({ isExtension: true });
             await service.init();
@@ -4140,10 +4168,10 @@ describe('NgGa4Service', () => {
 
         describe('a chrome.storage write that fails after the id was cleared', () => {
             async function initWithDeferredStorage(): Promise<ReturnType<typeof setupDeferredChromeMock>> {
-                spyOn(console, 'warn');
+                vi.spyOn(console, 'warn').mockImplementation(() => {});
                 const deferred = setupDeferredChromeMock({ ga_client_id: 'chrome-client-id' });
                 reconfigureTestBed({ isExtension: true });
-                spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
+                vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
                 const initDone = service.init();
                 for (let i = 0; i < 20; i++) {
                     await drainMicrotasks();
@@ -4196,7 +4224,7 @@ describe('NgGa4Service', () => {
 
             // See 'init() stays pending until the queued extension writes settle':
             // the real getHighEntropyValues() settles on a mocked-out task.
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
 
             const initDone = service.init();
             // init() is suspended on chrome.storage reads; this call persists itself.
@@ -4235,7 +4263,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('test_event');
 
             const req = nextHit();
-            expect('user_id' in req.request.body).toBeFalse();
+            expect('user_id' in req.request.body).toBe(false);
             req.flush({});
             expect(mockLocalStorage['ga_user_id']).toBeUndefined();
         });
@@ -4281,16 +4309,16 @@ describe('NgGa4Service', () => {
         });
 
         it('does not throw from setUserId() when storage fails', async () => {
-            const warn = spyOn(console, 'warn');
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             await service.init();
-            (localStorage.setItem as jasmine.Spy).and.throwError('QuotaExceededError');
+            vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('QuotaExceededError'); });
 
             expect(() => service.setUserId('user-42')).not.toThrow();
             expect(warn).toHaveBeenCalled();
 
             // Restored so the session write on the hit path (out of scope here)
             // does not throw too.
-            (localStorage.setItem as jasmine.Spy).and.callFake((key: string, value: string) => { mockLocalStorage[key] = value; });
+            vi.mocked(localStorage.setItem).mockImplementation((key: string, value: string) => { mockLocalStorage[key] = value; });
             service.trackEvent('still_sent');
             const req = nextHit();
             expect(req.request.body['user_id']).toBe('user-42');
@@ -4318,7 +4346,7 @@ describe('NgGa4Service', () => {
             const req = nextHit();
             // Written under an earlier consent; using it would tie this
             // denied-storage visit to a known person.
-            expect('user_id' in req.request.body).toBeFalse();
+            expect('user_id' in req.request.body).toBe(false);
             req.flush({});
             expect(mockLocalStorage['ga_user_id']).toBeUndefined();
         });
@@ -4365,7 +4393,7 @@ describe('NgGa4Service', () => {
 
         function installBeacon(): void {
             beacons = [];
-            spyOn<any>(service, 'trySendBeacon').and.callFake((url: string, payload: string) => {
+            vi.spyOn(service as any, 'trySendBeacon').mockImplementation((url: string, payload: string) => {
                 beacons.push(JSON.parse(payload));
                 return true;
             });
@@ -4383,18 +4411,18 @@ describe('NgGa4Service', () => {
             await setup();
 
             service.trackPageView('/a');
-            jasmine.clock().tick(100);
+            vi.advanceTimersByTime(100);
             service.trackEvent('one');
-            jasmine.clock().tick(100);
+            vi.advanceTimersByTime(100);
             service.trackEvent('two');
             expect(beacons.length).toBe(0);
 
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['page_view', 'one', 'two']);
+            expect(names(beacons[0])).toStrictEqual(['page_view', 'one', 'two']);
             expect(beacons[0].events.map((e: any) => e.timestamp_micros))
-                .toEqual([0, 100, 200].map(d => (MOCK_TIMESTAMP + d) * 1000));
+                .toStrictEqual([0, 100, 200].map(d => (MOCK_TIMESTAMP + d) * 1000));
             expect(beacons[0].timestamp_micros).toBe(MOCK_TIMESTAMP * 1000);
         });
 
@@ -4402,13 +4430,13 @@ describe('NgGa4Service', () => {
             await setup();
 
             service.trackEvent('one');
-            jasmine.clock().tick(BATCH_DELAY_MS - 1);
+            vi.advanceTimersByTime(BATCH_DELAY_MS - 1);
             service.trackEvent('two');
             expect(beacons.length).toBe(0);
-            jasmine.clock().tick(1);
+            vi.advanceTimersByTime(1);
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['one', 'two']);
+            expect(names(beacons[0])).toStrictEqual(['one', 'two']);
         });
 
         it('sends at once when a batch reaches 25 events, starting a new one for the 26th', async () => {
@@ -4422,9 +4450,9 @@ describe('NgGa4Service', () => {
 
             service.trackEvent('e25');
             expect(beacons.length).toBe(1);
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
             expect(beacons.length).toBe(2);
-            expect(names(beacons[1])).toEqual(['e25']);
+            expect(names(beacons[1])).toStrictEqual(['e25']);
         });
 
         it('flushes when the page is hidden', async () => {
@@ -4435,7 +4463,7 @@ describe('NgGa4Service', () => {
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_hide']);
+            expect(names(beacons[0])).toStrictEqual(['before_hide']);
         });
 
         it('flushes on pagehide', async () => {
@@ -4445,7 +4473,7 @@ describe('NgGa4Service', () => {
             window.dispatchEvent(new Event('pagehide'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_pagehide']);
+            expect(names(beacons[0])).toStrictEqual(['before_pagehide']);
         });
 
         it('does not flush when the page is shown again', async () => {
@@ -4458,20 +4486,20 @@ describe('NgGa4Service', () => {
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(beacons.length).toBe(0);
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
             expect(beacons.length).toBe(1);
         });
 
         it('sends the hide-time engagement event in the same request as what was queued', async () => {
             await setup({ batchDelayMs: 60_000 });
             service.trackEvent('queued');
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
 
             pageEngaged = false;
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['queued', 'page_engagement']);
+            expect(names(beacons[0])).toStrictEqual(['queued', 'page_engagement']);
             expect(beacons[0].events[1].params.engagement_time_msec).toBe(5000);
         });
 
@@ -4482,8 +4510,8 @@ describe('NgGa4Service', () => {
             service.setEnabled(false);
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_disable']);
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            expect(names(beacons[0])).toStrictEqual(['before_disable']);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
             expect(beacons.length).toBe(1);
         });
 
@@ -4494,7 +4522,7 @@ describe('NgGa4Service', () => {
             service.ngOnDestroy();
 
             expect(beacons.length).toBe(1);
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
             expect(beacons.length).toBe(1);
         });
 
@@ -4503,12 +4531,12 @@ describe('NgGa4Service', () => {
             service.trackEvent('granted_one');
             service.setConsent({ adUserData: 'denied' });
             service.trackEvent('denied_one');
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             expect(beacons.length).toBe(2);
-            expect(names(beacons[0])).toEqual(['granted_one']);
+            expect(names(beacons[0])).toStrictEqual(['granted_one']);
             expect(beacons[0].consent).toBeUndefined();
-            expect(names(beacons[1])).toEqual(['denied_one']);
+            expect(names(beacons[1])).toStrictEqual(['denied_one']);
             expect(beacons[1].consent.ad_user_data).toBe('DENIED');
         });
 
@@ -4517,10 +4545,10 @@ describe('NgGa4Service', () => {
             service.trackEvent('signed_out');
             service.setUserId('user-42');
             service.trackEvent('signed_in');
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             expect(beacons.length).toBe(2);
-            expect('user_id' in beacons[0]).toBeFalse();
+            expect('user_id' in beacons[0]).toBe(false);
             expect(beacons[1].user_id).toBe('user-42');
         });
 
@@ -4528,9 +4556,9 @@ describe('NgGa4Service', () => {
             await setup({ batchDelayMs: 2000 });
             service.trackEvent('x');
 
-            jasmine.clock().tick(1999);
+            vi.advanceTimersByTime(1999);
             expect(beacons.length).toBe(0);
-            jasmine.clock().tick(1);
+            vi.advanceTimersByTime(1);
             expect(beacons.length).toBe(1);
         });
 
@@ -4540,30 +4568,30 @@ describe('NgGa4Service', () => {
             service.trackEvent('b');
             expect(beacons.length).toBe(0);
 
-            jasmine.clock().tick(0);
+            vi.advanceTimersByTime(0);
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['a', 'b']);
+            expect(names(beacons[0])).toStrictEqual(['a', 'b']);
         });
 
         it('falls back to the default delay for an invalid batchDelayMs', async () => {
             await setup({ batchDelayMs: -5 });
             service.trackEvent('x');
 
-            jasmine.clock().tick(BATCH_DELAY_MS - 1);
+            vi.advanceTimersByTime(BATCH_DELAY_MS - 1);
             expect(beacons.length).toBe(0);
-            jasmine.clock().tick(1);
+            vi.advanceTimersByTime(1);
             expect(beacons.length).toBe(1);
         });
 
         it('schedules the flush outside the Angular zone', async () => {
             await setup();
             const zone = TestBed.inject(NgZone);
-            const outside = spyOn(zone, 'runOutsideAngular').and.callThrough();
+            const outside = vi.spyOn(zone, 'runOutsideAngular');
 
             zone.run(() => service.trackEvent('x'));
 
             expect(outside).toHaveBeenCalled();
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
             expect(beacons.length).toBe(1);
         });
 
@@ -4573,27 +4601,27 @@ describe('NgGa4Service', () => {
             service.trackEvent('b');
             httpMock.expectNone((r) => r.url.includes('debug/mp/collect'));
 
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             const validation = httpMock.expectOne((r) => r.url.includes('debug/mp/collect'));
-            expect(names(validation.request.body)).toEqual(['a', 'b']);
-            expect(validation.request.body.events.every((e: any) => e.params.debug_mode === 1)).toBeTrue();
+            expect(names(validation.request.body)).toStrictEqual(['a', 'b']);
+            expect(validation.request.body.events.every((e: any) => e.params.debug_mode === 1)).toBe(true);
             validation.flush({ validationMessages: [] });
         });
 
         // As gtag.js batches whatever its transport.
         it('batches under transport: xhr too, sending the batch through HttpClient', async () => {
             reconfigureTestBed({ transport: 'xhr', batchDelayMs: BATCH_DELAY_MS });
-            const beacon = spyOn<any>(service, 'trySendBeacon').and.returnValue(true);
+            const beacon = vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
             await service.init();
 
             service.trackEvent('a');
             service.trackEvent('b');
             httpMock.expectNone((r) => r.url.includes('mp/collect'));
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(names(req.request.body)).toEqual(['a', 'b']);
+            expect(names(req.request.body)).toStrictEqual(['a', 'b']);
             req.flush('', { status: 204, statusText: 'No Content' });
             expect(beacon).not.toHaveBeenCalled();
         });
@@ -4609,7 +4637,7 @@ describe('NgGa4Service', () => {
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(beacons.length).toBe(1);
-            expect(names(beacons[0])).toEqual(['before_hide']);
+            expect(names(beacons[0])).toStrictEqual(['before_hide']);
             httpMock.expectNone((r) => r.url.includes('mp/collect'));
         });
 
@@ -4620,7 +4648,7 @@ describe('NgGa4Service', () => {
 
             const flushed = service.flush();
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(names(req.request.body)).toEqual(['a']);
+            expect(names(req.request.body)).toStrictEqual(['a']);
             req.flush('', { status: 204, statusText: 'No Content' });
             await flushed;
         });
@@ -4632,7 +4660,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('x');
 
             expect((service as any).batchTimer).toBeNull();
-            expect((service as any).batcher.isEmpty).toBeTrue();
+            expect((service as any).batcher.isEmpty).toBe(true);
         });
     });
 
@@ -4653,7 +4681,7 @@ describe('NgGa4Service', () => {
 
         it('reports stored on a network error, without rejecting', async () => {
             await service.init();
-            spyOn(console, 'error');
+            vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = service.trackPageView('/a');
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
@@ -4700,7 +4728,7 @@ describe('NgGa4Service', () => {
 
         it('reports deferred during init(), then settles with the replayed call', async () => {
             let resolveContext!: () => void;
-            spyOn<any>(service, 'collectContext').and.returnValue(new Promise<void>(r => { resolveContext = r; }));
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(new Promise<void>(r => { resolveContext = r; }));
             const initPromise = service.init();
             for (let i = 0; i < 20; i++) { await Promise.resolve(); }
 
@@ -4715,7 +4743,7 @@ describe('NgGa4Service', () => {
         });
 
         it('settles a deferred call as dropped when the service is destroyed before init() finishes', async () => {
-            spyOn<any>(service, 'collectContext').and.returnValue(new Promise<void>(() => undefined));
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(new Promise<void>(() => undefined));
             service.init();
             for (let i = 0; i < 20; i++) { await Promise.resolve(); }
 
@@ -4727,7 +4755,7 @@ describe('NgGa4Service', () => {
 
         it('reports dropped when an HTTP interceptor swallows the request', async () => {
             await service.init();
-            spyOn(TestBed.inject(HttpClient), 'post').and.returnValue(EMPTY);
+            vi.spyOn(TestBed.inject(HttpClient), 'post').mockReturnValue(EMPTY);
 
             const result = service.trackEvent('x');
 
@@ -4736,7 +4764,7 @@ describe('NgGa4Service', () => {
 
         it('settles a deferred call as dropped when collection is disabled before init() finishes', async () => {
             let resolveContext!: () => void;
-            spyOn<any>(service, 'collectContext').and.returnValue(new Promise<void>(r => { resolveContext = r; }));
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(new Promise<void>(r => { resolveContext = r; }));
             const initPromise = service.init();
             for (let i = 0; i < 20; i++) { await Promise.resolve(); }
 
@@ -4754,64 +4782,64 @@ describe('NgGa4Service', () => {
             });
 
             it('reports sent once sendBeacon accepts the batch', async () => {
-                spyOn<any>(service, 'trySendBeacon').and.returnValue(true);
+                vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
                 await service.init();
 
                 const a = service.trackEvent('a');
                 const b = service.trackEvent('b');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
 
                 expect(await a.delivered).toBe('sent');
                 expect(await b.delivered).toBe('sent');
             });
 
             it('stays pending until the batch is actually sent', async () => {
-                spyOn<any>(service, 'trySendBeacon').and.returnValue(true);
+                vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
                 await service.init();
                 let settled = false;
 
                 service.trackEvent('a').delivered.then(() => { settled = true; });
                 for (let i = 0; i < 10; i++) { await Promise.resolve(); }
-                expect(settled).toBeFalse();
+                expect(settled).toBe(false);
 
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
                 for (let i = 0; i < 10; i++) { await Promise.resolve(); }
-                expect(settled).toBeTrue();
+                expect(settled).toBe(true);
             });
 
             it('reports stored when the fetch(keepalive) fallback rejects', async () => {
-                spyOn<any>(service, 'getNavigator').and.returnValue({});
-                spyOn<any>(service, 'getFetch').and.returnValue(() => Promise.reject(new TypeError('Failed to fetch')));
-                spyOn(console, 'error');
+                vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+                vi.spyOn(service as any, 'getFetch').mockReturnValue(() => Promise.reject(new TypeError('Failed to fetch')));
+                vi.spyOn(console, 'error').mockImplementation(() => {});
                 await service.init();
 
                 const result = service.trackEvent('a');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
 
                 expect(await result.delivered).toBe('stored');
             });
 
             // Not GA4 itself, which answers 2xx to anything: a proxy or blocker.
             it('reports failed when fetch(keepalive) gets a non-2xx response', async () => {
-                spyOn<any>(service, 'getNavigator').and.returnValue({});
-                spyOn<any>(service, 'getFetch').and.returnValue(() => Promise.resolve({ ok: false, status: 403, statusText: 'Forbidden' }));
-                const errorSpy = spyOn(console, 'error');
+                vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+                vi.spyOn(service as any, 'getFetch').mockReturnValue(() => Promise.resolve({ ok: false, status: 403, statusText: 'Forbidden' }));
+                const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
                 await service.init();
 
                 const result = service.trackEvent('a');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
 
                 expect(await result.delivered).toBe('failed');
-                expect(errorSpy.calls.mostRecent().args[1].status).toBe(403);
+                expect(errorSpy.mock.lastCall![1].status).toBe(403);
             });
 
             it('reports sent when fetch(keepalive) succeeds', async () => {
-                spyOn<any>(service, 'getNavigator').and.returnValue({});
-                spyOn<any>(service, 'getFetch').and.returnValue(() => Promise.resolve({ ok: true, status: 204 }));
+                vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+                vi.spyOn(service as any, 'getFetch').mockReturnValue(() => Promise.resolve({ ok: true, status: 204 }));
                 await service.init();
 
                 const result = service.trackEvent('a');
-                jasmine.clock().tick(BATCH_DELAY_MS);
+                vi.advanceTimersByTime(BATCH_DELAY_MS);
 
                 expect(await result.delivered).toBe('sent');
             });
@@ -4824,8 +4852,8 @@ describe('NgGa4Service', () => {
         // Falls through sendBeacon and fetch to XHR, so the test controls when
         // the request settles.
         function routeBeaconChainToXhr(): void {
-            spyOn<any>(service, 'getNavigator').and.returnValue({});
-            spyOn<any>(service, 'getFetch').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({});
+            vi.spyOn(service as any, 'getFetch').mockReturnValue(undefined);
         }
 
         async function settledWithin(promise: Promise<unknown>): Promise<boolean> {
@@ -4837,7 +4865,7 @@ describe('NgGa4Service', () => {
 
         it('sends the queued batch at once, without waiting for the timer', async () => {
             reconfigureTestBed({ transport: 'beacon', batchDelayMs: 60_000 });
-            const beacon = spyOn<any>(service, 'trySendBeacon').and.returnValue(true);
+            const beacon = vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
             await service.init();
             service.trackEvent('a');
             service.trackEvent('b');
@@ -4848,7 +4876,7 @@ describe('NgGa4Service', () => {
             await flushed;
 
             expect(beacon).toHaveBeenCalledTimes(1);
-            expect(JSON.parse(beacon.calls.mostRecent().args[1] as string).events.length).toBe(2);
+            expect(JSON.parse(beacon.mock.lastCall![1] as string).events.length).toBe(2);
         });
 
         it('resolves only once the request has settled', async () => {
@@ -4859,10 +4887,10 @@ describe('NgGa4Service', () => {
 
             const flushed = service.flush();
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(await settledWithin(flushed)).toBeFalse();
+            expect(await settledWithin(flushed)).toBe(false);
 
             req.flush('', ok);
-            expect(await settledWithin(flushed)).toBeTrue();
+            expect(await settledWithin(flushed)).toBe(true);
         });
 
         it('waits for unbatched xhr requests too', async () => {
@@ -4871,29 +4899,29 @@ describe('NgGa4Service', () => {
 
             const flushed = service.flush();
             const req = httpMock.expectOne((r) => r.url.includes('mp/collect'));
-            expect(await settledWithin(flushed)).toBeFalse();
+            expect(await settledWithin(flushed)).toBe(false);
 
             req.flush('', ok);
-            expect(await settledWithin(flushed)).toBeTrue();
+            expect(await settledWithin(flushed)).toBe(true);
         });
 
         it('resolves, not rejects, when the request fails', async () => {
             await service.init();
-            spyOn(console, 'error');
+            vi.spyOn(console, 'error').mockImplementation(() => {});
             service.trackEvent('a');
 
             const flushed = service.flush();
             httpMock.expectOne((r) => r.url.includes('mp/collect'))
                 .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
 
-            await expectAsync(flushed).toBeResolved();
+            await expect(flushed).resolves.toBeUndefined();
         });
 
         it('includes calls made while init() is still running', async () => {
             reconfigureTestBed({ transport: 'beacon', batchDelayMs: 60_000 });
-            const beacon = spyOn<any>(service, 'trySendBeacon').and.returnValue(true);
+            const beacon = vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
             let resolveContext!: () => void;
-            spyOn<any>(service, 'collectContext').and.returnValue(new Promise<void>(r => { resolveContext = r; }));
+            vi.spyOn(service as any, 'collectContext').mockReturnValue(new Promise<void>(r => { resolveContext = r; }));
             service.init();
             for (let i = 0; i < 20; i++) { await Promise.resolve(); }
             service.trackEvent('during_init');
@@ -4917,22 +4945,22 @@ describe('NgGa4Service', () => {
             service.trackEvent('a');
             httpMock.expectOne((r) => r.url.includes('mp/collect')).flush('', ok);
             const flushed = service.flush();
-            expect(await settledWithin(flushed)).toBeFalse();
+            expect(await settledWithin(flushed)).toBe(false);
 
             await mock.releaseAll();
-            expect(await settledWithin(flushed)).toBeTrue();
+            expect(await settledWithin(flushed)).toBe(true);
         });
 
         it('resolves at once with nothing to send', async () => {
             await service.init();
 
-            await expectAsync(service.flush()).toBeResolved();
+            await expect(service.flush()).resolves.toBeUndefined();
         });
 
         it('resolves at once on the server', async () => {
             reconfigureTestBed({}, 'server');
 
-            await expectAsync(service.flush()).toBeResolved();
+            await expect(service.flush()).resolves.toBeUndefined();
         });
     });
 
@@ -4957,7 +4985,7 @@ describe('NgGa4Service', () => {
         }
 
         beforeEach(() => {
-            spyOn(console, 'error');
+            vi.spyOn(console, 'error').mockImplementation(() => {});
         });
 
         // The outbox drain starts once init() has finished, not during it, so
@@ -4970,7 +4998,7 @@ describe('NgGa4Service', () => {
 
         it('stores a request that could not reach GA4, whole', async () => {
             await initAndDrain();
-            jasmine.clock().tick(1000);
+            vi.advanceTimersByTime(1000);
             const result = service.trackEvent('offline_event', { a: 1 });
 
             const req = httpMock.expectOne(isCollect);
@@ -4984,7 +5012,7 @@ describe('NgGa4Service', () => {
             const { timestamp_micros, user_agent, ...sent } = JSON.parse(JSON.stringify(req.request.body));
             expect(timestamp_micros).toBe((MOCK_TIMESTAMP + 1000) * 1000);
             expect(user_agent).toBe(navigator.userAgent);
-            expect(stored).toEqual(sent);
+            expect(stored).toStrictEqual(sent);
             expect(stored.events[0].timestamp_micros).toBe((MOCK_TIMESTAMP + 1000) * 1000);
         });
 
@@ -5016,12 +5044,12 @@ describe('NgGa4Service', () => {
         // the hit, so the beacon chain alone would never fill the outbox.
         it('stores instead of beaconing while the browser reports itself offline', async () => {
             reconfigureTestBed({ transport: 'beacon' });
-            const beacon = spyOn<any>(service, 'trySendBeacon').and.returnValue(true);
-            spyOn<any>(service, 'getNavigator').and.returnValue({ onLine: false, sendBeacon: () => true });
+            const beacon = vi.spyOn(service as any, 'trySendBeacon').mockReturnValue(true);
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({ onLine: false, sendBeacon: () => true });
             await initAndDrain();
 
             const result = service.trackEvent('offline_page_event');
-            jasmine.clock().tick(BATCH_DELAY_MS);
+            vi.advanceTimersByTime(BATCH_DELAY_MS);
 
             expect(await result.delivered).toBe('stored');
             expect(beacon).not.toHaveBeenCalled();
@@ -5037,8 +5065,8 @@ describe('NgGa4Service', () => {
             httpMock.match(isCollect).forEach(failOffline);
             await service.flush();
 
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['one', 'two']);
-            const outboxWrites = (localStorage.setItem as jasmine.Spy).calls.allArgs().filter(([key]) => key === 'ga_outbox');
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['one', 'two']);
+            const outboxWrites = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === 'ga_outbox');
             expect(outboxWrites.length).toBe(1);
         });
 
@@ -5052,7 +5080,7 @@ describe('NgGa4Service', () => {
             await initAndDrain();
 
             const req = httpMock.expectOne(isCollect);
-            expect(req.request.body.events.map((e: any) => e.name)).toEqual(['a', 'b', 'c']);
+            expect(req.request.body.events.map((e: any) => e.name)).toStrictEqual(['a', 'b', 'c']);
             expect(req.request.body.timestamp_micros).toBe((MOCK_TIMESTAMP - 3 * HOUR_MS) * 1000);
             req.flush('', ok);
         });
@@ -5072,7 +5100,7 @@ describe('NgGa4Service', () => {
             await service.flush();
 
             httpMock.expectNone(isCollect);
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['first', 'second']);
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['first', 'second']);
         });
 
         it('sends the rest once the probe gets through', async () => {
@@ -5100,7 +5128,7 @@ describe('NgGa4Service', () => {
                 storedBody(['old3'], HOUR_MS)
             ]);
             let refused = false;
-            (localStorage.setItem as jasmine.Spy).and.callFake((key: string, value: string) => {
+            vi.mocked(localStorage.setItem).mockImplementation((key: string, value: string) => {
                 if (key === 'ga_outbox' && !refused) {
                     refused = true;
                     throw new DOMException('quota', 'QuotaExceededError');
@@ -5113,18 +5141,18 @@ describe('NgGa4Service', () => {
             failOffline(httpMock.expectOne(isCollect));
 
             expect(await result.delivered).toBe('stored');
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['old3', 'newest']);
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['old3', 'newest']);
         });
 
         it('leaves the outbox alone when init() runs offline', async () => {
             mockLocalStorage['ga_outbox'] = JSON.stringify([storedBody(['earlier'], HOUR_MS)]);
-            spyOn<any>(service, 'getNavigator').and.returnValue({ onLine: false });
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({ onLine: false });
 
             await initAndDrain();
 
             httpMock.expectNone(isCollect);
             expect(storedOutbox().length).toBe(1);
-            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_outbox', jasmine.anything());
+            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_outbox', expect.anything());
         });
 
         // A request stored while the browser still claimed to be online never
@@ -5159,7 +5187,7 @@ describe('NgGa4Service', () => {
 
         it('sends no validation request while offline in debug mode', async () => {
             reconfigureTestBed({ debug: true });
-            spyOn<any>(service, 'getNavigator').and.returnValue({ onLine: false });
+            vi.spyOn(service as any, 'getNavigator').mockReturnValue({ onLine: false });
             await initAndDrain();
 
             const result = service.trackEvent('offline_debug');
@@ -5191,7 +5219,7 @@ describe('NgGa4Service', () => {
             await initAndDrain();
 
             const req = httpMock.expectOne(isCollect);
-            expect(req.request.body.events.map((e: any) => e.name)).toEqual(['recent']);
+            expect(req.request.body.events.map((e: any) => e.name)).toStrictEqual(['recent']);
             req.flush('', ok);
         });
 
@@ -5219,7 +5247,7 @@ describe('NgGa4Service', () => {
             failOffline(httpMock.expectOne(isCollect));
             await service.flush();
 
-            expect(storedOutbox().map(b => b.events[0].name)).toEqual(['earlier']);
+            expect(storedOutbox().map(b => b.events[0].name)).toStrictEqual(['earlier']);
             // And it is not retried in a loop: only init() and 'online' drain.
             httpMock.expectNone(isCollect);
         });
@@ -5240,7 +5268,7 @@ describe('NgGa4Service', () => {
             const names = storedOutbox().flatMap(b => b.events.map((e: any) => e.name));
             expect(names.length).toBe(500);
             expect(names[0]).toBe('old1');
-            expect(names.slice(-2)).toEqual(['newest_1', 'newest_2']);
+            expect(names.slice(-2)).toStrictEqual(['newest_1', 'newest_2']);
         });
 
         it('is deleted when analyticsStorage is withdrawn — it holds the client ID', async () => {
@@ -5372,21 +5400,21 @@ describe('NgGa4Service', () => {
             await service.flushStorage();
             const stored = storedOutbox();
             expect(stored[0].events[0].name).toBe('purchase');
-            expect('user_data' in stored[0]).toBeFalse();
+            expect('user_data' in stored[0]).toBe(false);
             expect(mockLocalStorage['ga_outbox']).not.toContain('sha256');
         });
 
         it('costs no storage write on init() when empty', async () => {
             await initAndDrain();
 
-            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_outbox', jasmine.anything());
+            expect(localStorage.setItem).not.toHaveBeenCalledWith('ga_outbox', expect.anything());
             expect(localStorage.removeItem).not.toHaveBeenCalledWith('ga_outbox');
         });
 
         it('ignores a corrupt outbox rather than failing init()', async () => {
             mockLocalStorage['ga_outbox'] = '{not json';
 
-            await expectAsync(service.init()).toBeResolved();
+            await expect(service.init()).resolves.toBeUndefined();
             httpMock.expectNone(isCollect);
         });
 
@@ -5396,11 +5424,11 @@ describe('NgGa4Service', () => {
             let flushed = false;
             service.flush().then(() => { flushed = true; });
             for (let i = 0; i < 20; i++) { await Promise.resolve(); }
-            expect(flushed).toBeFalse();
+            expect(flushed).toBe(false);
 
             httpMock.expectOne(isCollect).flush('', ok);
             for (let i = 0; i < 20; i++) { await Promise.resolve(); }
-            expect(flushed).toBeTrue();
+            expect(flushed).toBe(true);
         });
 
         it('does not replay on online once collection is disabled', async () => {
@@ -5419,7 +5447,7 @@ describe('NgGa4Service', () => {
 
         it('stops listening for online after destroy', async () => {
             await initAndDrain();
-            const drain = spyOn<any>(service, 'drainOutbox').and.returnValue(Promise.resolve());
+            const drain = vi.spyOn(service as any, 'drainOutbox').mockResolvedValue(undefined);
 
             service.ngOnDestroy();
             window.dispatchEvent(new Event('online'));
@@ -5472,7 +5500,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('test_event');
 
             const req = httpMock.expectOne(r => r.url.includes('/mp/collect'));
-            expect(req.request.body['consent']).toEqual({ ad_user_data: 'GRANTED', ad_personalization: 'DENIED' });
+            expect(req.request.body['consent']).toStrictEqual({ ad_user_data: 'GRANTED', ad_personalization: 'DENIED' });
             req.flush({});
         });
 
@@ -5482,7 +5510,7 @@ describe('NgGa4Service', () => {
             service.trackEvent('test_event');
 
             const req = httpMock.expectOne(r => r.url.includes('/mp/collect'));
-            expect(req.request.body['consent']).toEqual({ ad_user_data: 'DENIED' });
+            expect(req.request.body['consent']).toStrictEqual({ ad_user_data: 'DENIED' });
             req.flush({});
         });
 
@@ -5545,7 +5573,7 @@ describe('NgGa4Service', () => {
             httpMock.expectOne(r => r.url.includes('/mp/collect')).flush({});
 
             service.setEnabled(false);
-            jasmine.clock().tick(5000);
+            vi.advanceTimersByTime(5000);
             // forceBeacon would otherwise bypass HttpTestingController entirely.
             (service as any).getNavigator = () => ({});
             (service as any).getFetch = () => undefined;
@@ -5556,14 +5584,14 @@ describe('NgGa4Service', () => {
 
         it('does not cache a rejected init, so a later call can retry', async () => {
             let failing = true;
-            (localStorage.setItem as jasmine.Spy).and.callFake((key: string, value: string) => {
+            vi.mocked(localStorage.setItem).mockImplementation((key: string, value: string) => {
                 if (failing && key === 'ga_client_id') {
                     throw new Error('QuotaExceededError');
                 }
                 mockLocalStorage[key] = value;
             });
 
-            await expectAsync(service.init()).toBeRejected();
+            await expect(service.init()).rejects.toThrow();
 
             failing = false;
             await service.init();
@@ -5574,22 +5602,22 @@ describe('NgGa4Service', () => {
         });
 
         it('does not re-register listeners when a failed init is retried', async () => {
-            const addSpy = spyOn(document, 'addEventListener').and.callThrough();
+            const addSpy = vi.spyOn(document, 'addEventListener');
             let failing = true;
-            (localStorage.setItem as jasmine.Spy).and.callFake((key: string, value: string) => {
+            vi.mocked(localStorage.setItem).mockImplementation((key: string, value: string) => {
                 if (failing && key === 'ga_client_id') {
                     throw new Error('QuotaExceededError');
                 }
                 mockLocalStorage[key] = value;
             });
 
-            await expectAsync(service.init()).toBeRejected();
+            await expect(service.init()).rejects.toThrow();
             failing = false;
             await service.init();
 
             // A second registration would leak a whole set: runInit() overwrites the
             // handles ngOnDestroy needs to remove the first one.
-            expect(addSpy.calls.allArgs().filter(args => args[0] === 'visibilitychange').length).toBe(1);
+            expect(addSpy.mock.calls.filter(args => args[0] === 'visibilitychange').length).toBe(1);
         });
 
         it('does not measure engagement while disabled', async () => {
@@ -5598,7 +5626,7 @@ describe('NgGa4Service', () => {
             httpMock.expectOne(r => r.url.includes('/mp/collect')).flush({});
 
             service.setEnabled(false);
-            jasmine.clock().tick(10000);
+            vi.advanceTimersByTime(10000);
             service.setEnabled(true);
             await service.init();
 
@@ -5622,7 +5650,7 @@ describe('NgGa4Service', () => {
             // interval directly, and with no event fired during the window the gate
             // is never consulted.
             window.dispatchEvent(new Event('focus'));
-            jasmine.clock().tick(10000);
+            vi.advanceTimersByTime(10000);
 
             service.setEnabled(true);
             await service.init();
@@ -5704,11 +5732,11 @@ describe('NgGa4Service', () => {
 
         it('does not write probe cookies while deleting', async () => {
             reconfigureTestBed({ writeGaCookie: true });
-            // Karma's real hostname is `localhost` — a single label, which yields
+            // The test page's hostname is `localhost` — a single label, which yields
             // zero registrable-domain candidates. Under that hostname the probing
             // and non-probing implementations behave identically, so without this
             // stub the assertion below cannot tell them apart and passes either way.
-            spyOn(service as any, 'getHostname').and.returnValue('www.example.com');
+            vi.spyOn(service as any, 'getHostname').mockReturnValue('www.example.com');
             await service.init();
             writtenCookies.length = 0;
 
@@ -5854,7 +5882,7 @@ describe('NgGa4Service', () => {
             await service.init();
 
             // Past the 30-minute inactivity timeout, so the next hit rolls a session.
-            jasmine.clock().tick(31 * 60 * 1000);
+            vi.advanceTimersByTime(31 * 60 * 1000);
             service.trackEvent('after_roll');
             httpMock.expectOne(r => r.url.includes('/mp/collect')).flush({});
 
@@ -5874,12 +5902,12 @@ describe('NgGa4Service', () => {
             await drainMicrotasks();
 
             // Only the first has actually reached chrome.storage.
-            expect(mock.calls).toEqual(['local.set:ga_session_number']);
+            expect(mock.calls).toStrictEqual(['local.set:ga_session_number']);
 
             mock.release();
             await drainMicrotasks();
 
-            expect(mock.calls).toEqual([
+            expect(mock.calls).toStrictEqual([
                 'local.set:ga_session_number',
                 'session.set:ga_session_id,ga_last_activity'
             ]);
@@ -5930,7 +5958,7 @@ describe('NgGa4Service', () => {
         it('keeps writing after one write rejects', async () => {
             reconfigureTestBed({ isExtension: true });
             const mock = setupDeferredChromeMock({ ga_client_id: 'ext-id' });
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
 
             (service as any).saveSessionNumber(3);
             // Set explicitly: this spec never calls init(), so this.sessionId is
@@ -5949,7 +5977,7 @@ describe('NgGa4Service', () => {
             expect(mock.calls).toContain('session.set:ga_session_id,ga_last_activity');
 
             await mock.releaseAll();
-            await expectAsync(service.flushStorage()).toBeResolved();
+            await expect(service.flushStorage()).resolves.toBeUndefined();
             expect(mock.sessionStore['ga_session_id']).toBe('session-3');
         });
 
@@ -5957,7 +5985,7 @@ describe('NgGa4Service', () => {
             await service.init();
 
             // toBeResolved() alone would pass however long it took — it only says
-            // the promise settles inside Jasmine's timeout. The web path enqueues
+            // the promise settles inside the test timeout. The web path enqueues
             // nothing, so this must come back on microtasks with no storage
             // round-trip to wait for.
             let settled = false;
@@ -5965,7 +5993,7 @@ describe('NgGa4Service', () => {
             await drainMicrotasks();
 
             expect(settled).toBe(true);
-            await expectAsync(flushed).toBeResolved();
+            await expect(flushed).resolves.toBeUndefined();
         });
 
         // Proves the writes reach storage, and nothing more. It cannot prove the
@@ -5995,12 +6023,12 @@ describe('NgGa4Service', () => {
             reconfigureTestBed({ isExtension: true });
             const mock = setupDeferredChromeMock({ ga_client_id: 'ext-id' });
             // Real navigator.userAgentData resolves getHighEntropyValues() on a
-            // task, not a microtask, and jasmine.clock() has mocked setTimeout —
+            // task, not a microtask, and fake timers have mocked setTimeout —
             // so a microtask-only drain can never let it settle, and init() would
             // sit pending for a reason that has nothing to do with storage,
             // making the assertion below pass against any implementation. The
             // user-agent-string path is synchronous.
-            spyOn<any>(service, 'getUserAgentData').and.returnValue(undefined);
+            vi.spyOn(service as any, 'getUserAgentData').mockReturnValue(undefined);
 
             let initDone = false;
             const initPromise = service.init().then(() => { initDone = true; });
@@ -6055,12 +6083,12 @@ describe('NgGa4Service', () => {
             service.setConsent({ analyticsStorage: 'denied' });
             await drainMicrotasks();
 
-            expect(mock.calls).toEqual(['local.set:ga_session_number']);
+            expect(mock.calls).toStrictEqual(['local.set:ga_session_number']);
 
             await mock.releaseAll();
             await service.flushStorage();
 
-            expect(mock.calls).toEqual([
+            expect(mock.calls).toStrictEqual([
                 'local.set:ga_session_number',
                 'local.remove:ga_client_id,ga_session_number,ga_user_id,ga_user_properties,ga_outbox',
                 'session.remove:ga_session_id,ga_last_activity'
@@ -6087,7 +6115,7 @@ describe('NgGa4Service', () => {
                     remove: () => Promise.resolve()
                 }
             };
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
 
             await service.init();
 
@@ -6125,13 +6153,13 @@ describe('NgGa4Service', () => {
             await service.setUserData({ email: 'John.Smith@gmail.com', phone: '+1 (555) 555-5555' });
             const userData = sentUserData();
 
-            expect(userData).toEqual({ sha256_email_address: [JOHNSMITH_GMAIL], sha256_phone_number: [PHONE_US] });
+            expect(userData).toStrictEqual({ sha256_email_address: [JOHNSMITH_GMAIL], sha256_phone_number: [PHONE_US] });
             expect(JSON.stringify(userData)).not.toContain('gmail');
         });
 
         it('passes addresses and pre-hashed values through', async () => {
             await service.setUserData({ sha256EmailAddress: JOHNSMITH_GMAIL, address: { country: 'US' } });
-            expect(sentUserData()).toEqual({ sha256_email_address: [JOHNSMITH_GMAIL], address: [{ country: 'US' }] });
+            expect(sentUserData()).toStrictEqual({ sha256_email_address: [JOHNSMITH_GMAIL], address: [{ country: 'US' }] });
         });
 
         it('stops sending after setUserData(null)', async () => {
@@ -6210,10 +6238,10 @@ describe('NgGa4Service', () => {
         });
 
         it('warns instead of rejecting when hashing fails', async () => {
-            spyOn(crypto.subtle, 'digest').and.returnValue(Promise.reject(new Error('boom')));
-            spyOn(console, 'warn');
+            vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('boom'));
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-            await expectAsync(service.setUserData({ email: 'a@x.com' })).toBeResolved();
+            await expect(service.setUserData({ email: 'a@x.com' })).resolves.toBeUndefined();
             expect(console.warn).toHaveBeenCalled();
             expect(sentUserData()).toBeUndefined();
         });

@@ -5,7 +5,7 @@ describe('timestamp', () => {
 
     it('converts epoch milliseconds to whole microseconds', () => {
         expect(toTimestampMicros(NOW)).toBe(NOW * 1000);
-        expect(Number.isSafeInteger(toTimestampMicros(NOW))).toBeTrue();
+        expect(Number.isSafeInteger(toTimestampMicros(NOW))).toBe(true);
     });
 
     it('rounds a fractional millisecond rather than emitting a fractional microsecond count', () => {
@@ -13,15 +13,15 @@ describe('timestamp', () => {
     });
 
     it('keeps an event exactly 72 hours old', () => {
-        expect(isWithinBackdateWindow(toTimestampMicros(NOW - MP_MAX_EVENT_AGE_MS), NOW)).toBeTrue();
+        expect(isWithinBackdateWindow(toTimestampMicros(NOW - MP_MAX_EVENT_AGE_MS), NOW)).toBe(true);
     });
 
     it('rejects an event a millisecond past 72 hours old', () => {
-        expect(isWithinBackdateWindow(toTimestampMicros(NOW - MP_MAX_EVENT_AGE_MS - 1), NOW)).toBeFalse();
+        expect(isWithinBackdateWindow(toTimestampMicros(NOW - MP_MAX_EVENT_AGE_MS - 1), NOW)).toBe(false);
     });
 
     it('treats a future timestamp as within the window', () => {
-        expect(isWithinBackdateWindow(toTimestampMicros(NOW + 5000), NOW)).toBeTrue();
+        expect(isWithinBackdateWindow(toTimestampMicros(NOW + 5000), NOW)).toBe(true);
     });
 
     it('clamps a future timestamp to now and leaves a past one alone', () => {

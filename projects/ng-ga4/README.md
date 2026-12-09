@@ -160,14 +160,14 @@ The topic docs are documented for the latest `master`, which can be ahead of the
 - `@angular/core`, `@angular/common`, `@angular/router`: `^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^20.0.0 || ^21.0.0 || ^22.0.0`
 - `rxjs`: `^7.0.0`
 
-The library is built with Angular 18. CI also installs it into fresh Angular 16 and Angular 22 apps (the oldest and newest supported majors; 22 both with zone.js and zoneless), builds them for production and checks hits reach GA4 in a real browser. The majors in between are not tested separately. Reports of breakage are welcome.
+The library is built with Angular 22. CI installs each build into fresh Angular 16 and Angular 22 apps (the oldest and newest supported majors; 22 both with zone.js and zoneless), checks the compiled code asks for no newer Angular than the app's and the type declarations type-check with the app's TypeScript, builds the apps for production and checks hits reach GA4 in a real browser. The majors in between are not tested separately. Reports of breakage are welcome.
 
 ## Local development
 
 ```bash
 pnpm install
 pnpm run build    # builds into dist/ng-ga4
-pnpm test         # Karma/Jasmine, headless Chrome
+pnpm test         # Vitest, headless Chromium
 pnpm run lint
 ```
 

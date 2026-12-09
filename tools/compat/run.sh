@@ -58,6 +58,22 @@ bootstrapApplication(CompatRoot, {
 }).catch((err) => console.error(err));
 TS
 
+# The library may be built with a newer Angular and TypeScript than the app's.
+# Its compiled declarations must not ask for a newer Angular, and its .d.ts
+# files must type-check with the app's TypeScript, not just be skipped.
+echo "::group::library declarations"
+node "$HERE/check-min-version.mjs" "$MAJOR"
+cat > tsconfig.ng-ga4.json <<'JSON'
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": { "noEmit": true, "skipLibCheck": false, "types": [] },
+    "include": ["node_modules/@stream-vessel/ng-ga4/**/*.d.ts"],
+    "exclude": []
+}
+JSON
+npx tsc -p tsconfig.ng-ga4.json
+echo "::endgroup::"
+
 echo "::group::ng build"
 npx ng build --configuration production
 echo "::endgroup::"

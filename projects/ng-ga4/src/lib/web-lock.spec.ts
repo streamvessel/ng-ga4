@@ -11,14 +11,14 @@ describe('withLock', () => {
         restore = installLockManager(locks);
 
         expect(await withLock('ng-ga4:outbox', async () => 'done')).toBe('done');
-        expect(locks.requested).toEqual(['ng-ga4:outbox']);
+        expect(locks.requested).toStrictEqual(['ng-ga4:outbox']);
     });
 
     it('names the lock it could not get in the warning', async () => {
         restore = installLockManager({ request: () => Promise.reject(new DOMException('no', 'SecurityError')) });
-        const warn = spyOn(console, 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         expect(await withLock('ng-ga4:outbox', async () => 'unlocked', { label: 'outbox' })).toBe('unlocked');
-        expect(warn).toHaveBeenCalledWith(jasmine.stringContaining('the outbox lock'), jasmine.anything());
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('the outbox lock'), expect.anything());
     });
 });

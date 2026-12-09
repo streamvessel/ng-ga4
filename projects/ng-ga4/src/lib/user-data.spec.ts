@@ -63,7 +63,7 @@ describe('user-data', () => {
     describe('hashUserData()', () => {
         it('normalises before hashing and sends only digests', async () => {
             const payload = await hashUserData({ email: ' John.Smith@GMAIL.com', phone: '+1 555-555-5555' }, subtle);
-            expect(payload).toEqual({
+            expect(payload).toStrictEqual({
                 sha256_email_address: [JOHNSMITH_GMAIL],
                 sha256_phone_number: [PHONE_US]
             });
@@ -71,18 +71,18 @@ describe('user-data', () => {
 
         it('accepts arrays, collapsing duplicates after normalisation', async () => {
             const payload = await hashUserData({ email: ['jane.doe@example.com', 'JANE.DOE@example.com', 'johnsmith@gmail.com'] }, subtle);
-            expect(payload).toEqual({ sha256_email_address: [JANE_DOE_EXAMPLE, JOHNSMITH_GMAIL] });
+            expect(payload).toStrictEqual({ sha256_email_address: [JANE_DOE_EXAMPLE, JOHNSMITH_GMAIL] });
         });
 
         it('caps each list at 3 values with a warning', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             const payload = await hashUserData({ phone: ['+11', '+12', '+13', '+14'] }, subtle);
             expect(payload!.sha256_phone_number!.length).toBe(3);
             expect(console.warn).toHaveBeenCalled();
         });
 
         it('warns and returns null without crypto.subtle', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             expect(await hashUserData({ email: 'a@x.com' }, undefined)).toBeNull();
             expect(console.warn).toHaveBeenCalled();
         });
@@ -124,17 +124,17 @@ describe('user-data', () => {
                 email: 'jane.doe@example.com',
                 sha256EmailAddress: [JOHNSMITH_GMAIL.toUpperCase(), JANE]
             }, subtle);
-            expect(payload).toEqual({ sha256_email_address: [JOHNSMITH_GMAIL, JANE] });
+            expect(payload).toStrictEqual({ sha256_email_address: [JOHNSMITH_GMAIL, JANE] });
         });
 
         it('hashes a raw value passed in a sha256 field instead of sending it', async () => {
             const payload = await hashUserData({ sha256PhoneNumber: '+1 555-555-5555', sha256EmailAddress: 'John.Smith@gmail.com' }, subtle);
-            expect(payload).toEqual({ sha256_email_address: [JOHNSMITH_GMAIL], sha256_phone_number: [PHONE_US] });
+            expect(payload).toStrictEqual({ sha256_email_address: [JOHNSMITH_GMAIL], sha256_phone_number: [PHONE_US] });
         });
 
         it('treats a raw field that already holds a digest as pre-hashed', async () => {
             const payload = await hashUserData({ email: JANE_DOE_EXAMPLE.toUpperCase() }, subtle);
-            expect(payload).toEqual({ sha256_email_address: [JANE_DOE_EXAMPLE] });
+            expect(payload).toStrictEqual({ sha256_email_address: [JANE_DOE_EXAMPLE] });
         });
     });
 
@@ -146,7 +146,7 @@ describe('user-data', () => {
                     city: 'Mountain View', region: 'CA', postalCode: '94043', country: 'us'
                 }
             }, subtle);
-            expect(payload).toEqual({
+            expect(payload).toStrictEqual({
                 address: [{
                     sha256_first_name: JANE,
                     sha256_last_name: DOE,
@@ -163,7 +163,7 @@ describe('user-data', () => {
 
         it('hashes non-ASCII names as UTF-8', async () => {
             const payload = await hashUserData({ address: { lastName: 'Müller' } }, subtle);
-            expect(payload).toEqual({ address: [{ sha256_last_name: MULLER }] });
+            expect(payload).toStrictEqual({ address: [{ sha256_last_name: MULLER }] });
         });
 
         it('prefers a supplied digest over a raw value for the same field', async () => {
@@ -172,11 +172,11 @@ describe('user-data', () => {
         });
 
         it('skips empty addresses and caps the rest at 2', async () => {
-            spyOn(console, 'warn');
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
             const payload = await hashUserData({
                 address: [{ city: '42' }, { country: 'US' }, { country: 'DE' }, { country: 'FR' }]
             }, subtle);
-            expect(payload!.address).toEqual([{ country: 'US' }, { country: 'DE' }]);
+            expect(payload!.address).toStrictEqual([{ country: 'US' }, { country: 'DE' }]);
             expect(console.warn).toHaveBeenCalled();
         });
     });

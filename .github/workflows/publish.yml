@@ -32,8 +32,11 @@ jobs:
       - name: Lint
         run: pnpm run lint
 
-      - name: Unit tests (headless)
-        run: pnpm exec ng test ng-ga4 --watch=false --browsers=ChromeHeadlessCI --no-progress
+      - name: Unit tests (Vitest, headless Chrome)
+        # Playwright drives the runner's own Chrome, so no browser download.
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: pnpm exec ng test ng-ga4 --watch=false
 
       - name: Build library
         run: pnpm run build

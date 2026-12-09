@@ -10,7 +10,7 @@
       "prefix": "lib",
       "architect": {
         "build": {
-          "builder": "@angular-devkit/build-angular:ng-packagr",
+          "builder": "@angular/build:ng-packagr",
           "options": {
             "project": "projects/ng-ga4/ng-package.json"
           },
@@ -25,13 +25,15 @@
           "defaultConfiguration": "production"
         },
         "test": {
-          "builder": "@angular-devkit/build-angular:karma",
+          "builder": "@angular/build:unit-test",
           "options": {
             "tsConfig": "projects/ng-ga4/tsconfig.spec.json",
-            "karmaConfig": "karma.conf.js",
+            "runnerConfig": "vitest.config.mts",
+            "browsers": [
+              "ChromiumHeadless"
+            ],
             "polyfills": [
-              "zone.js",
-              "zone.js/testing"
+              "zone.js"
             ]
           }
         },

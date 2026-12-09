@@ -39,7 +39,7 @@ describe('countryFromTimeZone', () => {
         const zones: string[] = (Intl as any).supportedValuesOf?.('timeZone') ?? [];
         expect(zones.length).toBeGreaterThan(0);
         const unmapped = zones.filter(zone => !/^(UTC$|GMT$|Etc\/)/.test(zone) && !countryFromTimeZone(zone));
-        expect(unmapped).toEqual([]);
+        expect(unmapped).toStrictEqual([]);
     });
 
     it('returns undefined for country-less or unknown zones', () => {

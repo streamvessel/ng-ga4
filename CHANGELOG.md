@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The package is now built with Angular 22 and TypeScript 6.0 (was Angular 18
+  and TypeScript 5.5). Supported Angular versions are unchanged (16–22): the
+  compiled code still asks for Angular 14 at most, and the type declarations
+  compile with Angular 16's TypeScript 5.1. CI now checks both against a fresh
+  Angular 16 app. The type declarations ship as one bundled file
+  (`types/stream-vessel-ng-ga4.d.ts`) instead of `index.d.ts` plus per-file
+  declarations, and the unbundled `esm2022/` copy and its `esm2022`/`esm`
+  export conditions are gone. Bundlers load the same code from `fesm2022/`,
+  as before.
+- Unit tests run on Vitest in headless Chromium instead of Karma and Jasmine.
+
 ## [0.3.1] - 2026-12-08
 
 ### Changed

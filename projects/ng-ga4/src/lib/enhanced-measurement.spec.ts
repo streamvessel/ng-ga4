@@ -24,7 +24,7 @@ describe('EnhancedMeasurement', () => {
         for (const [k, v] of Object.entries(attrs)) {
             a.setAttribute(k, v);
         }
-        // Keep the Karma page where it is.
+        // Keep the test page where it is.
         a.addEventListener('click', e => e.preventDefault());
         a.addEventListener('auxclick', e => e.preventDefault());
         fixture.appendChild(a);
@@ -71,7 +71,7 @@ describe('EnhancedMeasurement', () => {
             fixture.appendChild(form);
             form.dispatchEvent(new Event('submit', { bubbles: true }));
 
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
             expect(em!.started).toBe(false);
         });
 
@@ -100,12 +100,12 @@ describe('EnhancedMeasurement', () => {
 
         it('does not fire before 90% depth', () => {
             scrollTo(1250); // bottom at 1750 / 2000 = 87.5%
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('fires scroll with percent_scrolled 90 at 90% depth', () => {
             scrollTo(1300); // bottom at 1800 / 2000
-            expect(sent).toEqual([{ name: 'scroll', params: { percent_scrolled: 90, page_location: 'https://example.com/here' } }]);
+            expect(sent).toStrictEqual([{ name: 'scroll', params: { percent_scrolled: 90, page_location: 'https://example.com/here' } }]);
         });
 
         it('fires once per page, and again after the next page view', () => {
@@ -126,7 +126,7 @@ describe('EnhancedMeasurement', () => {
         it('sends click with gtag parameters for a link to another host', () => {
             click(addLink('https://other.test/path?x=1', { id: 'cta', class: 'btn primary' }));
 
-            expect(sent).toEqual([{
+            expect(sent).toStrictEqual([{
                 name: 'click',
                 params: {
                     link_id: 'cta',
@@ -144,17 +144,17 @@ describe('EnhancedMeasurement', () => {
             const span = document.createElement('span');
             a.appendChild(span);
             click(span);
-            expect(sent.map(e => e.name)).toEqual(['click']);
+            expect(sent.map(e => e.name)).toStrictEqual(['click']);
         });
 
         it('ignores links to the same host', () => {
             click(addLink('https://example.com/elsewhere'));
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('ignores non-http(s) links such as mailto:', () => {
             click(addLink('mailto:a@b.test'));
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('treats the siteUrl host as the same site', () => {
@@ -162,7 +162,7 @@ describe('EnhancedMeasurement', () => {
             host.siteUrl = 'https://www.mysite.test/app';
             create({ outboundClicks: true });
             click(addLink('https://www.mysite.test/a'));
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('compares a non-special siteUrl host case-insensitively', () => {
@@ -172,18 +172,18 @@ describe('EnhancedMeasurement', () => {
             const a = addLink('https://other.test/');
             a.href = 'capacitor://myapp/page';
             click(a);
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('ignores a document-level click from a non-primary button', () => {
             click(addLink('https://other.test/'), 'click', 1);
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('counts middle-click but not right-click', () => {
             const a = addLink('https://other.test/');
             click(a, 'auxclick', 2);
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
             click(a, 'auxclick', 1);
             expect(sent.length).toBe(1);
         });
@@ -197,7 +197,7 @@ describe('EnhancedMeasurement', () => {
 
         it('does not send file_download when only outbound clicks are on', () => {
             click(addLink('https://other.test/report.pdf'));
-            expect(sent.map(e => e.name)).toEqual(['click']);
+            expect(sent.map(e => e.name)).toStrictEqual(['click']);
         });
     });
 
@@ -207,7 +207,7 @@ describe('EnhancedMeasurement', () => {
         it('sends file_download with gtag parameters', () => {
             click(addLink('https://example.com/files/Report.PDF?v=2', { id: 'dl', class: 'download' }, '  Annual\n report '));
 
-            expect(sent).toEqual([{
+            expect(sent).toStrictEqual([{
                 name: 'file_download',
                 params: {
                     link_id: 'dl',
@@ -227,18 +227,18 @@ describe('EnhancedMeasurement', () => {
             for (const ext of exts) {
                 click(addLink(`https://example.com/f.${ext}`));
             }
-            expect(sent.map(e => e.params['file_extension'])).toEqual(exts);
+            expect(sent.map(e => e.params['file_extension'])).toStrictEqual(exts);
         });
 
         it('ignores other extensions and extension-like query strings', () => {
             click(addLink('https://example.com/page.html'));
             click(addLink('https://example.com/page?file=x.pdf'));
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('sends file_download instead of, not as well as, an outbound click', () => {
             click(addLink('https://cdn.other.test/a.zip'));
-            expect(sent.map(e => e.name)).toEqual(['file_download']);
+            expect(sent.map(e => e.name)).toStrictEqual(['file_download']);
         });
 
         it('truncates link_text to 100 characters', () => {
@@ -256,7 +256,7 @@ describe('EnhancedMeasurement', () => {
         it('sends view_search_results with search_term from the page path', () => {
             create({ siteSearch: true });
             em!.pageViewed('/search?category=a&q=red%20shoes');
-            expect(sent).toEqual([{
+            expect(sent).toStrictEqual([{
                 name: 'view_search_results',
                 params: { search_term: 'red shoes', page_location: 'https://example.com/here' }
             }]);
@@ -276,13 +276,13 @@ describe('EnhancedMeasurement', () => {
             em!.pageViewed('/products');
             em!.pageViewed('/search?q=%20');
             em!.pageViewed('/search?term=x');
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('sends nothing when site search is off', () => {
             create({ scroll: true });
             em!.pageViewed('/search?q=x');
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
     });
 
@@ -312,7 +312,7 @@ describe('EnhancedMeasurement', () => {
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('change', { bubbles: true }));
-            expect(sent).toEqual([{ name: 'form_start', params: formParams() }]);
+            expect(sent).toStrictEqual([{ name: 'form_start', params: formParams() }]);
 
             em!.pageViewed('/again');
             input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -321,7 +321,7 @@ describe('EnhancedMeasurement', () => {
 
         it('does not treat focus alone as starting a form', () => {
             input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('honours the form attribute on fields outside the form', () => {
@@ -352,7 +352,7 @@ describe('EnhancedMeasurement', () => {
             const loose = document.createElement('input');
             fixture.appendChild(loose);
             loose.dispatchEvent(new Event('input', { bubbles: true }));
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('sends form_submit with the submitter text', () => {
@@ -361,7 +361,7 @@ describe('EnhancedMeasurement', () => {
             form.appendChild(button);
             form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: button }));
 
-            expect(sent).toEqual([{ name: 'form_submit', params: { ...formParams(), form_submit_text: 'Sign up' } }]);
+            expect(sent).toStrictEqual([{ name: 'form_submit', params: { ...formParams(), form_submit_text: 'Sign up' } }]);
         });
 
         it('reads an input submitter\'s value', () => {
@@ -382,7 +382,7 @@ describe('EnhancedMeasurement', () => {
             }
             fixture.appendChild(bare);
             bare.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-            expect(sent).toEqual([{
+            expect(sent).toStrictEqual([{
                 name: 'form_submit',
                 params: { form_id: '', form_name: '', form_destination: '', page_location: 'https://example.com/here' }
             }]);
@@ -422,7 +422,7 @@ describe('EnhancedMeasurement', () => {
 
         it('sends video_start with gtag parameters on the first play', () => {
             fire('play');
-            expect(sent).toEqual([{
+            expect(sent).toStrictEqual([{
                 name: 'video_start',
                 params: {
                     video_provider: 'html5',
@@ -450,7 +450,7 @@ describe('EnhancedMeasurement', () => {
                 at(t);
             }
             const progress = sent.filter(e => e.name === 'video_progress');
-            expect(progress.map(e => e.params['video_percent'])).toEqual([10, 25, 50, 75]);
+            expect(progress.map(e => e.params['video_percent'])).toStrictEqual([10, 25, 50, 75]);
             expect(progress[0].params['video_current_time']).toBe(11);
         });
 
@@ -458,7 +458,7 @@ describe('EnhancedMeasurement', () => {
             fire('play');
             at(60);
             at(80);
-            expect(sent.filter(e => e.name === 'video_progress').map(e => e.params['video_percent'])).toEqual([50, 75]);
+            expect(sent.filter(e => e.name === 'video_progress').map(e => e.params['video_percent'])).toStrictEqual([50, 75]);
         });
 
         it('sends video_complete on ended, once, and nothing after it', () => {
@@ -467,7 +467,7 @@ describe('EnhancedMeasurement', () => {
             fire('ended');
             fire('ended');
             at(100);
-            expect(sent.map(e => e.name)).toEqual(['video_start', 'video_complete']);
+            expect(sent.map(e => e.name)).toStrictEqual(['video_start', 'video_complete']);
             expect(sent[1].params['video_percent']).toBe(100);
         });
 
@@ -477,14 +477,14 @@ describe('EnhancedMeasurement', () => {
             setMedia({ currentTime: 0 });
             fire('play');
             at(11);
-            expect(sent.map(e => e.name)).toEqual(['video_start', 'video_complete', 'video_start', 'video_progress']);
+            expect(sent.map(e => e.name)).toStrictEqual(['video_start', 'video_complete', 'video_start', 'video_progress']);
         });
 
         it('starts again when the source changes', () => {
             fire('play');
             setMedia({ currentSrc: 'https://cdn.example.com/v/other.mp4' });
             fire('play');
-            expect(sent.map(e => e.params['video_url'])).toEqual([
+            expect(sent.map(e => e.params['video_url'])).toStrictEqual([
                 'https://cdn.example.com/v/tour.mp4',
                 'https://cdn.example.com/v/other.mp4'
             ]);
@@ -497,21 +497,21 @@ describe('EnhancedMeasurement', () => {
             at(30);
             fire('play');
             fire('ended');
-            expect(sent.map(e => e.name)).toEqual(['video_start', 'video_progress', 'video_progress', 'video_complete']);
-            expect(sent.map(e => e.params['video_percent'])).toEqual([0, 10, 25, 100]);
+            expect(sent.map(e => e.name)).toStrictEqual(['video_start', 'video_progress', 'video_progress', 'video_complete']);
+            expect(sent.map(e => e.params['video_percent'])).toStrictEqual([0, 10, 25, 100]);
         });
 
         it('ignores progress and completion for a video that never started', () => {
             at(50);
             fire('ended');
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('sends no progress or duration for a live stream', () => {
             setMedia({ duration: Infinity });
             fire('play');
             at(500);
-            expect(sent.map(e => e.name)).toEqual(['video_start']);
+            expect(sent.map(e => e.name)).toStrictEqual(['video_start']);
             expect('video_duration' in sent[0].params).toBe(false);
         });
 
@@ -539,7 +539,7 @@ describe('EnhancedMeasurement', () => {
             fire('play');
             at(50);
             fire('ended');
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('sends nothing for a video inside an element marked data-ng-ga4-ignore', () => {
@@ -550,7 +550,7 @@ describe('EnhancedMeasurement', () => {
             fire('play');
             at(50);
             fire('ended');
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('stops sending once a playing video is marked data-ng-ga4-ignore', () => {
@@ -558,21 +558,21 @@ describe('EnhancedMeasurement', () => {
             video.setAttribute('data-ng-ga4-ignore', '');
             at(50);
             fire('ended');
-            expect(sent.map(e => e.name)).toEqual(['video_start']);
+            expect(sent.map(e => e.name)).toStrictEqual(['video_start']);
         });
 
         it('ignores <audio>', () => {
             const audio = document.createElement('audio');
             fixture.appendChild(audio);
             audio.dispatchEvent(new Event('play'));
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
 
         it('registers nothing when video is off', () => {
             em!.stop();
             create({ forms: true });
             fire('play');
-            expect(sent).toEqual([]);
+            expect(sent).toStrictEqual([]);
         });
     });
 });
