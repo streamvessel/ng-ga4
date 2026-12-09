@@ -27,6 +27,12 @@ updates:
           - "vitest"
           - "@vitest/*"
           - "playwright"
+    ignore:
+      # Angular 22 (compiler-cli, ng-packagr) accepts TypeScript >=6.0 <6.1 only,
+      # and typescript-eslint crashes on TypeScript 7 (#105). Raise this bound
+      # together with the Angular major that supports the newer TypeScript.
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
 
   - package-ecosystem: github-actions
     directory: "/"
