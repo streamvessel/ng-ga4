@@ -10,20 +10,20 @@
     "lint": "ng lint ng-ga4"
   },
   "dependencies": {
-    "@angular/common": "^22.3.3",
-    "@angular/compiler": "^22.3.3",
-    "@angular/core": "^22.3.3",
-    "@angular/platform-browser": "^22.3.3",
-    "@angular/router": "^22.3.3",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@angular/router": "^22.3.4",
     "rxjs": "~7.8.0",
     "tslib": "^2.9.1",
     "zone.js": "~0.16.4"
   },
   "devDependencies": {
     "@angular-eslint/builder": "^22.8.0",
-    "@angular/build": "^22.3.1",
-    "@angular/cli": "~22.3.1",
-    "@angular/compiler-cli": "^22.3.3",
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "~22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.11",
     "@vitest/browser-playwright": "^5.1.2",
@@ -33,7 +33,7 @@
     "ng-packagr": "^22.3.0",
     "playwright": "^1.65.2",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
   }
 }
